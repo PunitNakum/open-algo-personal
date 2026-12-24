@@ -1937,6 +1937,125 @@ def list_checkpoints(sid):
 
 
 # ---------------------------------------------------------------------------
+# Today's MTM charts
+# ---------------------------------------------------------------------------
+
+
+def _mtm_mode_arg() -> tuple[str | None, Any]:
+    """The optional ``mode`` query parameter: live or sandbox."""
+    mode = request.args.get("mode") or None
+    if mode is not None and mode not in store.RUN_MODES:
+        return None, _error(f"mode must be one of: {', '.join(sorted(store.RUN_MODES))}", 400)
+    return mode, None
+
+
+def _mtm_payload(traces: list[dict], mode: str | None, modes: list[str]) -> dict:
+    from services.strategy_module import mtm_series
+
+    curve = mtm_series.build(traces, store.utcnow())
+    names = {trace["strategy_id"]: trace["strategy_name"] for trace in traces}
+    for item in curve["strategies"]:
+        item["name"] = names.get(item["strategy_id"], "")
+    return {"data": curve, "mode": mode, "modes": modes}
+
+
+@strategy_module_bp.route("/api/strategies/mtm", methods=["GET"])
+@check_session_validity
+@_api_limit
+def total_mtm():
+    """Today's MTM of every strategy added together, minute by minute.
+
+    Live and sandbox are never added together: ``mode`` picks one, live by
+    default. ``modes`` lists the modes with a run today.
+    """
+    from services.strategy_module import mtm_series
+
+    username = _current_user()
+    if not username:
+        return _error("Not authenticated", 401)
+    mode, error = _mtm_mode_arg()
+    if error:
+        return error
+
+    day_start = mtm_series.ist_day_start(store.utcnow())
+    every = store.mtm_traces(username, day_start)
+    modes = sorted({trace["mode"] for trace in every})
+    mode = mode or "live"
+    traces = [trace for trace in every if trace["mode"] == mode]
+    return _ok(_mtm_payload(traces, mode, modes))
+
+
+@strategy_module_bp.route("/api/history", methods=["GET"])
+@check_session_validity
+@_api_limit
+def trade_history():
+    """Past runs and their fills, for the History page.
+
+    ``start`` and ``end`` are inclusive IST days (``YYYY-MM-DD``), three
+    months up to today by default. ``mode`` is live (default) or sandbox; the
+    two are never mixed. ``strategy_ids`` is a comma separated list; absent
+    means every strategy, empty means none. Each fill carries ``taxes``, the
+    estimated statutory charges on it.
+    """
+    from services.strategy_module import history
+
+    username = _current_user()
+    if not username:
+        return _error("Not authenticated", 401)
+    mode, error = _mtm_mode_arg()
+    if error:
+        return error
+    mode = mode or "live"
+
+    today = history.ist_today(store.utcnow())
+    span = history.parse_range(request.args.get("start"), request.args.get("end"), today)
+    if isinstance(span, str):
+        return _error(span, 400)
+    first, last = span
+
+    strategy_ids = None
+    raw_ids = request.args.get("strategy_ids")
+    if raw_ids is not None:
+        try:
+            strategy_ids = [int(part) for part in raw_ids.split(",") if part.strip()]
+        except ValueError:
+            return _error("strategy_ids must be whole numbers separated by commas", 400)
+
+    start_utc, end_utc = history.utc_bounds(first, last)
+    runs, orders = store.history_runs_and_fills(username, start_utc, end_utc, mode, strategy_ids)
+    strategies = store.list_strategies(username)
+    return _ok(history.payload(runs, orders, strategies, first, last, mode))
+
+
+@strategy_module_bp.route("/api/strategies/<int:sid>/mtm", methods=["GET"])
+@check_session_validity
+@_api_limit
+def strategy_mtm(sid):
+    """Today's MTM of one strategy, minute by minute.
+
+    Without ``mode``, the mode of the strategy's latest run today. A strategy
+    run in both modes today has both in ``modes``, and they are never added.
+    """
+    from services.strategy_module import mtm_series
+
+    username, _row, error = _resolve(sid)
+    if error:
+        return error
+    mode, error = _mtm_mode_arg()
+    if error:
+        return error
+
+    day_start = mtm_series.ist_day_start(store.utcnow())
+    every = store.mtm_traces(username, day_start, strategy_id=sid)
+    modes = sorted({trace["mode"] for trace in every})
+    if mode is None:
+        # Ordered by start, so the last trace is the latest run.
+        mode = every[-1]["mode"] if every else None
+    traces = [trace for trace in every if trace["mode"] == mode]
+    return _ok(_mtm_payload(traces, mode, modes))
+
+
+# ---------------------------------------------------------------------------
 # Public webhook
 #
 # CSRF exempt and unauthenticated by design: the URL token is the credential.

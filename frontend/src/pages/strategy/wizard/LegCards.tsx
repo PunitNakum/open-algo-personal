@@ -24,6 +24,7 @@ import {
   type ExpiryRank,
   expiriesFor,
   isDerivativeExchange,
+  isPremiumMode,
   isWholeLots,
   LEG_SIDE_LABELS,
   type Leg,
@@ -38,6 +39,8 @@ import {
   resolvedQuantity,
   type Segment,
   SIGNAL_LEG_EXCHANGES,
+  STRIKE_MODE_OPTIONS,
+  type StrikeMode,
   signalSegmentsForTab,
   TAB_DEFAULT_EXCHANGE,
   TAB_SEGMENTS,
@@ -227,6 +230,7 @@ export function LegCard({
                 strike_mode: strikeMode,
                 atm_offset: strikeMode === 'atm' ? (leg.atm_offset ?? 'ATM') : null,
                 strike: strikeMode === 'strike' ? (leg.strike ?? null) : null,
+                premium: isPremiumMode(strikeMode) ? (leg.premium ?? null) : null,
               })
             }}
             className={SELECT_CLASS}
@@ -321,25 +325,29 @@ export function LegCard({
             </Field>
 
             <Field label="Strike mode" className="col-span-2 @[47.5rem]:col-span-1">
-              <div className={SEG_GROUP}>
-                {(['atm', 'strike'] as const).map((mode) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    onClick={() =>
-                      onChange({
-                        ...leg,
-                        strike_mode: mode,
-                        atm_offset: mode === 'atm' ? (leg.atm_offset ?? 'ATM') : null,
-                        strike: mode === 'strike' ? (leg.strike ?? null) : null,
-                      })
-                    }
-                    className={segItem(leg.strike_mode === mode, 'px-1 text-xs')}
-                  >
-                    {mode === 'atm' ? 'ATM-relative' : 'Direct strike'}
-                  </button>
+              <select
+                aria-label="Strike mode"
+                value={leg.strike_mode ?? 'atm'}
+                onChange={(event) => {
+                  const mode = event.target.value as StrikeMode
+                  onChange({
+                    ...leg,
+                    strike_mode: mode,
+                    atm_offset: mode === 'atm' ? (leg.atm_offset ?? 'ATM') : null,
+                    strike: mode === 'strike' ? (leg.strike ?? null) : null,
+                    // Kept across the three premium modes: switching from >=
+                    // to <= is a change of rule, not of the figure.
+                    premium: isPremiumMode(mode) ? (leg.premium ?? null) : null,
+                  })
+                }}
+                className={SELECT_CLASS}
+              >
+                {STRIKE_MODE_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
                 ))}
-              </div>
+              </select>
             </Field>
 
             {leg.strike_mode === 'atm' ? (
@@ -355,6 +363,29 @@ export function LegCard({
                     </option>
                   ))}
                 </select>
+              </Field>
+            ) : isPremiumMode(leg.strike_mode) ? (
+              <Field label="Premium" className="col-span-2 @xl:col-span-1">
+                <Input
+                  aria-label="Premium"
+                  type="number"
+                  step={0.05}
+                  min={0}
+                  value={leg.premium ?? ''}
+                  placeholder="e.g. 100"
+                  onChange={(event) =>
+                    update('premium', event.target.value === '' ? null : Number(event.target.value))
+                  }
+                  className={cn('font-mono', FIELD_TOUCH)}
+                />
+                <p className={HINT}>
+                  {leg.strike_mode === 'premium_gte'
+                    ? 'The cheapest strike whose premium is at or above this, '
+                    : leg.strike_mode === 'premium_lte'
+                      ? 'The dearest strike whose premium is at or below this, '
+                      : 'The strike whose premium is nearest this, '}
+                  chosen from live prices when the run starts.
+                </p>
               </Field>
             ) : (
               <Field label="Strike value" className="col-span-2 @xl:col-span-1">

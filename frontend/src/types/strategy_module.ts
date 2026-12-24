@@ -1337,9 +1337,9 @@ export function entryWaitOption(
 
 /** An ISO timestamp as the IST clock time a trader reads, e.g. "10:00". */
 export function formatIstClock(iso: string | null | undefined): string {
-  if (!iso) return EM_DASH
+  if (!iso) return MISSING
   const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return EM_DASH
+  if (Number.isNaN(date.getTime())) return MISSING
   return new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Kolkata',
     hour: '2-digit',

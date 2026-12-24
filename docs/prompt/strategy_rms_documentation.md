@@ -282,6 +282,7 @@ related to each other or to this module.
 | `sm_strategy_run` | one activation, including durable pending-stop timestamp/reason and terminal P&L |
 | `sm_strategy_order` | every durable order intent, its exact `position_ref`, acknowledgement, fills and rejection context |
 | `sm_strategy_checkpoint` | periodic runtime snapshot, for crash recovery |
+| `sm_strategy_mtm` | a run's MTM once a minute (unique per run and minute), for today's MTM charts |
 | `sm_webhook_event` | every request admitted to the webhook pipeline, accepted or rejected; route preflight 429/declared-size 413 refusals are not stored |
 | `sm_strategy_event` | risk-event audit trail |
 
@@ -337,6 +338,8 @@ get_order_by_broker_id(broker_order_id)
 record_event(...) / list_events(...)
 write_checkpoint(run_id, snapshot) / latest_checkpoint(run_id)
 list_checkpoints(run_id, limit=1000, strategy_id=None) / prune_checkpoints(run_id, keep=200)
+record_mtm_sample(run_id, minute, pnl_total, open_positions) / prune_mtm_samples(before)
+mtm_traces(user_id, day_start, mode=None, strategy_id=None)
 record_webhook_event(...) / list_webhook_events(strategy_id, limit=200)
 ```
 
@@ -718,6 +721,72 @@ shape and quantities. Otherwise recovery retains the known priced portion,
 marks it non-authoritative internally and writes a critical
 `recovery_succeeded` event requiring manual P&L reconciliation.
 
+### Today's MTM charts
+
+The strategy list shows a Total MTM row (today's MTM of every strategy, its
+open positions and a chart) and a chart button on each strategy. Both open the
+same chart: today's MTM minute by minute with the drawdown under it, and the
+day's MTM, minimum and maximum (each with its time) and maximum drawdown.
+
+```python
+# mtm_series.py: no I/O, no clock
+ist_day_start(now) -> datetime        # midnight IST, naive UTC
+floor_minute(ts) -> datetime
+build(traces, now) -> dict            # points, mtm, min, max, max_drawdown,
+                                      # open_positions, strategies
+```
+
+- **Checkpoints cannot draw a day**, because they are pruned to the last 200
+  rows of a run. The checkpoint pass therefore also writes one
+  `sm_strategy_mtm` row per run for the current minute, rewritten on every pass
+  until the minute ends, with the run's `pnl_total` and open leg count.
+- **The prune cycle keeps only today.** It deletes samples from before
+  midnight IST, except the newest one of each run still open or stopped
+  today. That row is the run's MTM when today began: a run carried over from
+  an earlier day subtracts it, so every curve starts the day at zero.
+- **A stopped run keeps its final realized P&L** (`sm_strategy_run.pnl_realized`)
+  from the minute it stopped to the end of the curve, which ends at now while
+  any run is open and at the last stop otherwise.
+- **Drawdown is measured from the day's best MTM, which starts at zero**, so a
+  loss from the first minute counts.
+- **Live and Sandbox are never added together.** `GET
+  /strategy/api/strategies/mtm?mode=` answers one mode (live by default) and
+  `GET /strategy/api/strategies/<id>/mtm?mode=` defaults to the mode of the
+  strategy's latest run today. Both list the modes with a run today in
+  `modes`, and the page shows a Live / Sandbox switch.
+
+### History
+
+`/strategy/history` (the History button on the strategy list) shows past
+trades in one mode, for every strategy or the ones picked, over a date range:
+the net P&L, a calendar of daily P&L, the running P&L and every trade grouped
+by day and strategy, with a CSV download.
+
+```python
+# history.py: no I/O
+ist_today(now) -> date
+parse_range(start, end, today) -> (first, last) | sentence   # default: 90 days to today
+utc_bounds(first, last) -> (start_utc, end_utc)              # IST midnights, naive UTC
+trade_date(started_at) -> "YYYY-MM-DD"                       # IST day a run started
+fill_taxes(order, product) -> float                          # statutory charges, no brokerage
+```
+
+- **One endpoint**, `GET /strategy/api/history?start=&end=&mode=&strategy_ids=`,
+  returns every strategy (for the picker), the runs started in the range in
+  one mode (never both), and their fills. `strategy_ids` absent means every
+  strategy, empty means none. A range over 400 days is refused.
+- **A run belongs to the IST day it started**, so an overnight position is the
+  first day's trade and all its fills are listed under that day.
+- **Pairing fills into trades is the page's**, by `buildRoundTrips`, the
+  function the strategy's Trades tab uses, so the two never disagree.
+- **Charges are estimates.** Each fill carries `taxes` from `sandbox/charges.py`
+  (the published statutory rates, brokerage excluded). The page adds a
+  brokerage per executed order with 18 percent GST, which the trader enters,
+  and shares a fill's costs out by quantity when it is split across trades.
+  Each can be switched out of the P&L. For a Live trade neither is the
+  broker's contract note, and the page says so.
+- **An entry with no exit is not a trade yet** and is left out of the P&L.
+
 ## Scheduler
 
 APScheduler `BackgroundScheduler` on `Asia/Kolkata`.
@@ -1058,7 +1127,9 @@ strategy scheduler failed is worse than one that boots without it.
 `/strategy/api/strategies` CRUD, lifecycle (`start`, `stop`, `close_all`,
 `legs/<leg_id>/close`), `webhook/rotate`, `live`, `kill_switch`,
 `unlock_webhook`, and the read-only views (`runs`, `orders`, `events`,
-`webhook_events`, `checkpoints`, `orderbook`, `tradebook`, `positions`).
+`webhook_events`, `checkpoints`, `orderbook`, `tradebook`, `positions`), and
+today's MTM (`strategies/mtm` for the total, `<id>/mtm` for one strategy), and
+`history` for the History page.
 
 **API-key surface** (`restx_api/strategy.py`, nine POST routes under
 `/api/v1/strategy/`): `list`, `status`, `start`, `stop`, `close_all`,

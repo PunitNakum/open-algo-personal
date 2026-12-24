@@ -54,6 +54,7 @@ TABLES = (
     "sm_strategy_run",
     "sm_strategy_order",
     "sm_strategy_checkpoint",
+    "sm_strategy_mtm",
     "sm_webhook_event",
     "sm_strategy_event",
 )

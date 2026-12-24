@@ -3,7 +3,7 @@
 Persistence for the /strategy module: multi-leg options strategies with
 end-to-end risk management.
 
-Six tables, all ``sm_`` prefixed. The prefix is not decoration: this codebase
+Seven tables, all ``sm_`` prefixed. The prefix is not decoration: this codebase
 already carries five unrelated things called "strategy" (the Strategy Builder's
 ``strategy_portfolio``, ``strategy_book``, ``strategy_order_tags``,
 ``strategy_pending_fills``, and the Python strategy host), and the retired
@@ -14,6 +14,7 @@ what keeps a future reader from wiring the wrong one.
 - ``sm_strategy_run``        one activation, start to stop; a strategy has many
 - ``sm_strategy_order``      every order the engine places, audit grade
 - ``sm_strategy_checkpoint`` periodic runtime snapshot, for crash recovery
+- ``sm_strategy_mtm``        a run's MTM once a minute, for today's MTM charts
 - ``sm_webhook_event``       every inbound webhook, accepted or rejected
 - ``sm_strategy_event``      risk-event audit trail (SL hit, lock profit, ...)
 
@@ -52,7 +53,7 @@ from sqlalchemy import (
     exists,
     func,
 )
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import scoped_session, sessionmaker
 
@@ -483,6 +484,33 @@ class SmStrategyCheckpoint(Base):
     leg_state = Column(JSON, nullable=False, default=dict)
 
     __table_args__ = (Index("ix_sm_checkpoint_run_ts", "run_id", "ts"),)
+
+
+class SmStrategyMtm(Base):
+    """A run's MTM once a minute, for today's MTM charts.
+
+    Checkpoints are pruned to the last few minutes of a run, so they cannot
+    draw a day. One row per run per minute holds the last MTM seen in that
+    minute. Rows from before today are pruned, except each run's newest one:
+    that row is the run's MTM when today began, which a run carried over from
+    an earlier day subtracts so its chart starts today at zero.
+    """
+
+    __tablename__ = "sm_strategy_mtm"
+
+    id = Column(Integer, primary_key=True)
+    # No index of its own: the unique (run_id, ts) below leads with it.
+    run_id = Column(
+        Integer,
+        ForeignKey("sm_strategy_run.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    # The minute the sample belongs to, naive UTC with seconds dropped.
+    ts = Column(DateTime, nullable=False)
+    pnl_total = Column(Numeric(18, 2), nullable=False, default=0)
+    open_positions = Column(Integer, nullable=False, default=0)
+
+    __table_args__ = (UniqueConstraint("run_id", "ts", name="uq_sm_mtm_run_ts"),)
 
 
 class SmWebhookEvent(Base):
@@ -2716,6 +2744,239 @@ def prune_checkpoints(run_id: int, keep: int = 200) -> int:
         db_session.rollback()
         logger.exception("Could not prune checkpoints for run %s", run_id)
         return 0
+
+
+# ---------------------------------------------------------------------------
+# MTM samples (today's MTM charts)
+# ---------------------------------------------------------------------------
+
+
+def record_mtm_sample(run_id: int, minute: datetime, pnl_total: float, open_positions: int) -> bool:
+    """Store a run's MTM for one minute, replacing an earlier value for it.
+
+    The checkpoint writer is the only caller and runs on one thread, so the
+    read-then-write cannot race itself. A unique (run_id, ts) still backs it,
+    and a lost insert is retried as an update rather than dropped.
+    """
+    values = {"pnl_total": pnl_total, "open_positions": int(open_positions)}
+    try:
+        updated = (
+            db_session.query(SmStrategyMtm)
+            .filter(SmStrategyMtm.run_id == run_id, SmStrategyMtm.ts == minute)
+            .update(values, synchronize_session=False)
+        )
+        if not updated:
+            db_session.add(SmStrategyMtm(run_id=run_id, ts=minute, **values))
+        db_session.commit()
+        return True
+    except IntegrityError:
+        db_session.rollback()
+        try:
+            db_session.query(SmStrategyMtm).filter(
+                SmStrategyMtm.run_id == run_id, SmStrategyMtm.ts == minute
+            ).update(values, synchronize_session=False)
+            db_session.commit()
+            return True
+        except Exception:
+            db_session.rollback()
+            logger.exception("Could not record the MTM of run %s", run_id)
+            return False
+    except Exception:
+        db_session.rollback()
+        logger.exception("Could not record the MTM of run %s", run_id)
+        return False
+
+
+def prune_mtm_samples(before: datetime) -> int:
+    """Delete MTM samples older than ``before``, keeping each run's newest one.
+
+    The kept row is the run's MTM when the day began. A run still open from an
+    earlier day needs it to show today's MTM rather than its whole life's. A
+    run that stopped before ``before`` is not today's at all, so it keeps
+    nothing: otherwise every run ever made would leave a row behind.
+    """
+    try:
+        newest_old = (
+            db_session.query(func.max(SmStrategyMtm.id))
+            .filter(SmStrategyMtm.ts < before)
+            .group_by(SmStrategyMtm.run_id)
+        )
+        deleted = (
+            db_session.query(SmStrategyMtm)
+            .filter(SmStrategyMtm.ts < before, SmStrategyMtm.id.notin_(newest_old))
+            .delete(synchronize_session=False)
+        )
+        finished = db_session.query(SmStrategyRun.id).filter(SmStrategyRun.stopped_at < before)
+        deleted += (
+            db_session.query(SmStrategyMtm)
+            .filter(SmStrategyMtm.ts < before, SmStrategyMtm.run_id.in_(finished))
+            .delete(synchronize_session=False)
+        )
+        db_session.commit()
+        return int(deleted or 0)
+    except Exception:
+        db_session.rollback()
+        logger.exception("Could not prune MTM samples")
+        return 0
+
+
+def mtm_traces(
+    user_id: str,
+    day_start: datetime,
+    mode: str | None = None,
+    strategy_id: int | None = None,
+) -> list[dict]:
+    """Every run of the user's that was open at some point today, with its MTM.
+
+    Each trace carries the run's samples from today (minutes with no stored
+    sample are filled from the run's checkpoints, when they still exist), its MTM when today began
+    (``baseline``: the newest sample before ``day_start``, or 0 for a run that
+    started today) and, for a stopped run, its final realized P&L and when it
+    stopped. ``mode`` and ``strategy_id`` narrow the runs. Times are naive UTC.
+    """
+    try:
+        query = (
+            db_session.query(SmStrategyRun, SmStrategy.name)
+            .join(SmStrategy, SmStrategyRun.strategy_id == SmStrategy.id)
+            .filter(
+                SmStrategy.user_id == user_id,
+                (SmStrategyRun.stopped_at.is_(None)) | (SmStrategyRun.stopped_at >= day_start),
+            )
+        )
+        if mode is not None:
+            query = query.filter(SmStrategyRun.mode == mode)
+        if strategy_id is not None:
+            query = query.filter(SmStrategyRun.strategy_id == strategy_id)
+        runs = query.order_by(SmStrategyRun.started_at.asc()).all()
+        if not runs:
+            return []
+
+        run_ids = [run.id for run, _name in runs]
+        samples: dict[int, list[tuple[datetime, float, int]]] = {rid: [] for rid in run_ids}
+        baseline: dict[int, float] = {}
+        rows = (
+            db_session.query(SmStrategyMtm)
+            .filter(SmStrategyMtm.run_id.in_(run_ids))
+            .order_by(SmStrategyMtm.ts.asc())
+            .all()
+        )
+        for row in rows:
+            value = float(row.pnl_total or 0)
+            if row.ts < day_start:
+                # Ascending order, so the last one seen is the newest.
+                baseline[row.run_id] = value
+            else:
+                samples[row.run_id].append((row.ts, value, int(row.open_positions or 0)))
+
+        # Checkpoints fill the minutes no sample covers: a run made before the
+        # sampler existed, or one whose samples could not be written. They hold
+        # only the last few minutes of a run, which is a short run's whole life.
+        covered = {rid: {s[0] for s in rows_} for rid, rows_ in samples.items()}
+        filled: dict[int, dict[datetime, tuple[float, int]]] = {rid: {} for rid in run_ids}
+        checkpoints = (
+            db_session.query(SmStrategyCheckpoint)
+            .filter(
+                SmStrategyCheckpoint.run_id.in_(run_ids),
+                SmStrategyCheckpoint.ts >= day_start,
+            )
+            .order_by(SmStrategyCheckpoint.ts.asc())
+            .all()
+        )
+        for row in checkpoints:
+            minute = row.ts.replace(second=0, microsecond=0)
+            if minute in covered[row.run_id]:
+                continue
+            legs = row.leg_state if isinstance(row.leg_state, dict) else {}
+            opens = sum(
+                1 for leg in legs.values() if isinstance(leg, dict) and leg.get("status") == "open"
+            )
+            # Ascending order, so the minute keeps the last value seen in it.
+            filled[row.run_id][minute] = (float(row.pnl_total or 0), opens)
+        for rid, minutes in filled.items():
+            if minutes:
+                samples[rid].extend((ts, value, opens) for ts, (value, opens) in minutes.items())
+                samples[rid].sort(key=lambda sample: sample[0])
+
+        return [
+            {
+                "run_id": run.id,
+                "strategy_id": run.strategy_id,
+                "strategy_name": name,
+                "mode": run.mode,
+                "started_at": run.started_at,
+                "stopped_at": run.stopped_at,
+                "final_pnl": float(run.pnl_realized or 0) if run.stopped_at else None,
+                "baseline": baseline.get(run.id, 0.0),
+                "samples": samples[run.id],
+            }
+            for run, name in runs
+        ]
+    except Exception:
+        logger.exception("Could not read today's MTM for %s", user_id)
+        return []
+
+
+# ---------------------------------------------------------------------------
+# History (past trades, strategy wise and combined)
+# ---------------------------------------------------------------------------
+
+
+def history_runs_and_fills(
+    user_id: str,
+    start: datetime,
+    end: datetime,
+    mode: str,
+    strategy_ids: list[int] | None = None,
+) -> tuple[list[dict], list[dict]]:
+    """The user's runs started in ``[start, end)`` in one mode, and their fills.
+
+    Each run carries its strategy's name, underlying and product. Orders come
+    back oldest first, without those known to have filled nothing.
+    ``strategy_ids`` narrows the runs; None means every strategy, an empty
+    list means none.
+    """
+    if strategy_ids is not None and not strategy_ids:
+        return [], []
+    try:
+        query = (
+            db_session.query(SmStrategyRun, SmStrategy)
+            .join(SmStrategy, SmStrategyRun.strategy_id == SmStrategy.id)
+            .filter(
+                SmStrategy.user_id == user_id,
+                SmStrategyRun.mode == mode,
+                SmStrategyRun.started_at >= start,
+                SmStrategyRun.started_at < end,
+            )
+        )
+        if strategy_ids is not None:
+            query = query.filter(SmStrategyRun.strategy_id.in_(strategy_ids))
+        pairs = query.order_by(SmStrategyRun.started_at.asc()).all()
+        runs = [
+            {
+                **run_to_dict(run),
+                "strategy_name": strategy.name,
+                "underlying": strategy.underlying,
+                "product": strategy.product,
+            }
+            for run, strategy in pairs
+        ]
+        if not runs:
+            return [], []
+        orders = (
+            db_session.query(SmStrategyOrder)
+            .filter(
+                SmStrategyOrder.run_id.in_([run["id"] for run in runs]),
+                # Unknown quantity stays: an old complete row never recorded
+                # one, and the page's own fill test decides what traded.
+                (SmStrategyOrder.filled_qty > 0) | SmStrategyOrder.filled_qty.is_(None),
+            )
+            .order_by(SmStrategyOrder.placed_at.asc())
+            .all()
+        )
+        return runs, [order_to_dict(order) for order in orders]
+    except Exception:
+        logger.exception("Could not read the trade history for %s", user_id)
+        return [], []
 
 
 # ---------------------------------------------------------------------------

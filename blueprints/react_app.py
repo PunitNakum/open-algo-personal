@@ -616,6 +616,11 @@ def react_strategy_new():
     return serve_react_app()
 
 
+@react_bp.route("/strategy/history", strict_slashes=False)
+def react_strategy_history():
+    return serve_react_app()
+
+
 @react_bp.route("/strategy/<int:strategy_id>", strict_slashes=False)
 def react_strategy_detail(strategy_id):
     return serve_react_app()

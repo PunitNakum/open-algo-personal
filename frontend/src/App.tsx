@@ -105,6 +105,7 @@ const StrategyList = lazy(() => import('@/pages/strategy/List'))
 const StrategyWizard = lazy(() => import('@/pages/strategy/Wizard'))
 const StrategyDetail = lazy(() => import('@/pages/strategy/Detail'))
 const StrategyEdit = lazy(() => import('@/pages/strategy/Edit'))
+const StrategyHistory = lazy(() => import('@/pages/strategy/History'))
 
 // Chartink pages
 const ChartinkIndex = lazy(() => import('@/pages/chartink/ChartinkIndex'))
@@ -286,6 +287,7 @@ function App() {
                     literal wins over the parameter. */}
                 <Route path="/strategy" element={<StrategyList />} />
                 <Route path="/strategy/new" element={<StrategyWizard />} />
+                <Route path="/strategy/history" element={<StrategyHistory />} />
                 <Route path="/strategy/:strategyId" element={<StrategyDetail />} />
                 <Route path="/strategy/:strategyId/edit" element={<StrategyEdit />} />
 

@@ -16,7 +16,9 @@ import { PHONE_QUERY } from '@/lib/breakpoints'
 import {
   defaultQtyMode,
   isDerivativeExchange,
+  isPremiumMode,
   type Leg,
+  premiumRuleText,
   type QtyMode,
   type Strategy,
   universeTabLabel,
@@ -86,6 +88,9 @@ function batchInstrument(leg: Leg, strategy: Strategy): string {
 function batchStrikeText(leg: Leg): string {
   if (leg.segment !== 'options') return '--'
   if (leg.strike_mode === 'strike') return leg.strike != null ? `${leg.strike}` : '--'
+  if (leg.strike_mode && isPremiumMode(leg.strike_mode)) {
+    return premiumRuleText(leg.strike_mode, leg.premium)
+  }
   return `ATM (${leg.atm_offset ?? 'ATM'})`
 }
 
@@ -144,7 +149,7 @@ function BatchLegPhoneRow({ leg, strategy }: { leg: Leg; strategy: Strategy }) {
 export function SetupTab({ strategy }: { strategy: Strategy }) {
   const navigate = useNavigate()
   const phone = useMediaQuery(PHONE_QUERY)
-  const isStopped = strategy.status !== 'running'
+  const isStopped = strategy.status !== 'running' && strategy.status !== 'waiting'
   const isSignal = strategy.strategy_kind === 'signal'
   const scheduler = strategy.scheduler
 

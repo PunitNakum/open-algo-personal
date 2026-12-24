@@ -1668,6 +1668,6 @@ describe('formatIstClock', () => {
   })
 
   it('shows a dash for nothing', () => {
-    expect(formatIstClock(null)).toBe('—')
+    expect(formatIstClock(null)).toBe('--')
   })
 })

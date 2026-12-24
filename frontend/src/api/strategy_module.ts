@@ -57,6 +57,11 @@ export const strategyQueryKeys = {
   events: (id: number) => [...strategyQueryKeys.strategy(id), 'events'] as const,
   webhookEvents: (id: number) => [...strategyQueryKeys.strategy(id), 'webhook-events'] as const,
   checkpoints: (id: number) => [...strategyQueryKeys.strategy(id), 'checkpoints'] as const,
+  // Today's MTM charts. The total is keyed outside any one strategy.
+  totalMtm: (mode: RunMode) => [...strategyQueryKeys.all, 'mtm', mode] as const,
+  history: (query: object) => [...strategyQueryKeys.all, 'history', query] as const,
+  strategyMtm: (id: number, mode: RunMode | null) =>
+    [...strategyQueryKeys.strategy(id), 'mtm', mode] as const,
   // The broker's own books, narrowed to this strategy. Keyed separately from
   // the local order rows because they answer a different question: what the
   // broker says happened, rather than what the engine asked for.
@@ -688,6 +693,107 @@ export async function listCheckpoints(id: number, runId?: number): Promise<Check
 }
 
 // ---------------------------------------------------------------------------
+// Today's MTM
+// ---------------------------------------------------------------------------
+
+/** One minute of today's MTM. `time` is UTC epoch seconds. */
+export interface MtmPoint {
+  time: number
+  mtm: number
+  /** MTM less the day's best MTM so far, which starts at zero. Never positive. */
+  drawdown: number
+}
+
+export interface MtmExtreme {
+  value: number
+  time: number
+}
+
+export interface MtmCurve {
+  points: MtmPoint[]
+  mtm: number
+  min: MtmExtreme | null
+  max: MtmExtreme | null
+  max_drawdown: number
+  open_positions: number
+  strategies: { strategy_id: number; name: string; mtm: number }[]
+}
+
+export interface MtmResponse {
+  data: MtmCurve
+  /** The mode the curve is for; null when the strategy has no run today. */
+  mode: RunMode | null
+  /** The modes with a run today. Live and Sandbox are never added together. */
+  modes: RunMode[]
+}
+
+// ---------------------------------------------------------------------------
+// History
+// ---------------------------------------------------------------------------
+
+export interface HistoryRun {
+  id: number
+  strategy_id: number
+  strategy_name: string
+  underlying: string
+  mode: RunMode
+  broker: string
+  started_at: string
+  stopped_at: string | null
+  /** The IST day the run started, YYYY-MM-DD. Its trades are that day's. */
+  trade_date: string
+}
+
+/** A fill, with the estimated taxes and statutory charges it paid. */
+export interface HistoryOrder extends Order {
+  taxes: number
+}
+
+export interface HistoryResponse {
+  start: string
+  end: string
+  mode: RunMode
+  strategies: { id: number; name: string; underlying: string }[]
+  runs: HistoryRun[]
+  orders: HistoryOrder[]
+}
+
+export interface HistoryQuery {
+  start: string
+  end: string
+  mode: RunMode
+  /** Undefined means every strategy; an empty list means none. */
+  strategyIds?: number[]
+}
+
+/** Past runs and their fills in one mode, for the History page. */
+export async function getHistory(query: HistoryQuery): Promise<HistoryResponse> {
+  const params: Record<string, string> = { start: query.start, end: query.end, mode: query.mode }
+  if (query.strategyIds) params.strategy_ids = query.strategyIds.join(',')
+  const response = await webClient.get<HistoryResponse>(`${BASE}/history`, { params })
+  return response.data
+}
+
+/** How often an open MTM chart refreshes. Samples are stored once a minute. */
+export const MTM_POLL_MS = 30_000
+
+/** Today's MTM of every strategy in one mode, added together. */
+export async function getTotalMtm(mode: RunMode): Promise<MtmResponse> {
+  const response = await webClient.get<MtmResponse>(`${BASE}/strategies/mtm`, {
+    params: { mode },
+  })
+  return response.data
+}
+
+/** Today's MTM of one strategy. Without a mode, its latest run's mode. */
+export async function getStrategyMtm(id: number, mode?: RunMode | null): Promise<MtmResponse> {
+  const response = await webClient.get<MtmResponse>(`${BASE}/strategies/${id}/mtm`, {
+    params: mode ? { mode } : {},
+  })
+  return response.data
+}
+
+// ---------------------------------------------------------------------------
 // Live state
 //
 // The single seam between the pages and however live state arrives.
@@ -1204,6 +1310,9 @@ export interface RoundTrip {
   exit_price: number
   exit_kind: string
   pnl: number
+  /** The orders the pair was matched from, so a fill's charges can be shared out. */
+  entry_order_id: number
+  exit_order_id: number
 }
 
 function filledQuantity(order: Order): number {
@@ -1298,6 +1407,8 @@ export function buildRoundTrips(orders: Order[]): RoundTrip[] {
           exit_price: exitPrice,
           exit_kind: order.kind,
           pnl: (exitPrice - entryPrice) * matched * sign,
+          entry_order_id: lot.entry.id,
+          exit_order_id: order.id,
         })
         lot.qty -= matched
         remaining -= matched

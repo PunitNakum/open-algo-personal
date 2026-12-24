@@ -30,6 +30,12 @@ CLAUDE.md, "Nothing may block or be blocked across the eventlet boundary").
 of rows per run, in a Gunicorn worker that never restarts. Pruning runs on a
 slow cycle rather than on every pass, because deleting is far more expensive
 than appending and the table only has to stay bounded, not minimal.
+
+**It also samples today's MTM.** The same pass stores each run's MTM for the
+current minute in ``sm_strategy_mtm`` (one row per run per minute, rewritten
+until the minute ends), which is what the MTM charts draw. Checkpoints cannot
+serve them: they are pruned to the last few minutes of a run. The prune cycle
+drops samples from before today.
 """
 
 from __future__ import annotations
@@ -40,7 +46,7 @@ import threading
 import time
 
 from database import strategy_module_db as store
-from services.strategy_module import state
+from services.strategy_module import mtm_series, state
 from utils.db_sessions import remove_all_scoped_sessions
 from utils.logging import get_logger
 
@@ -129,6 +135,8 @@ def write_once(*, prune: bool | None = None) -> int:
 
     written = 0
     try:
+        if prune:
+            store.prune_mtm_samples(mtm_series.ist_day_start(store.utcnow()))
         for run_id in state.active_run_ids():
             try:
                 # Under the lock: in-memory only. snapshot_for_checkpoint deep
@@ -139,9 +147,17 @@ def write_once(*, prune: bool | None = None) -> int:
                         # Finished between active_run_ids() and here. Normal.
                         continue
                     snapshot = state.snapshot_for_checkpoint(run)
+                    open_positions = len(state.open_legs(run))
 
                 if store.write_checkpoint(run_id, snapshot):
                     written += 1
+                # Its own failure is logged inside and costs only the chart.
+                store.record_mtm_sample(
+                    run_id,
+                    mtm_series.floor_minute(store.utcnow()),
+                    snapshot.get("pnl_total", 0.0),
+                    open_positions,
+                )
                 if prune:
                     store.prune_checkpoints(run_id, CHECKPOINT_KEEP)
             except Exception:

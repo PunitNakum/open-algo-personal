@@ -57,6 +57,7 @@ export function strategyStatusPill(status: StrategyStatus): PillVariant {
     case 'errored':
       return 'status-failed'
     case 'paused':
+    case 'waiting':
       return 'status-unknown'
     default:
       return 'status-off'

@@ -2,7 +2,7 @@
 // Saved strategies: status, mode and P&L at a glance.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Inbox } from 'lucide-react'
+import { ChartLine, History, Inbox } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import {
@@ -47,25 +47,20 @@ import {
   formatListPnl,
   formatPnl,
   pnlToneClass,
+  type RunMode,
   type StrategySummary,
   universeTabLabel,
 } from '@/types/strategy_module'
 import { showToast } from '@/utils/toast'
+import {
+  formatRupees,
+  ModeSwitch,
+  mtmToneClass,
+  StrategyMtmDialog,
+  TotalMtmDialog,
+  useTotalMtm,
+} from './MtmChart'
 
-function statusBadgeVariant(
-  status: StrategyStatus
-): 'default' | 'secondary' | 'destructive' | 'outline' {
-  switch (status) {
-    case 'running':
-      return 'default'
-    case 'paused':
-    case 'waiting':
-      return 'secondary'
-    case 'errored':
-      return 'destructive'
-    default:
-      return 'outline'
-  }
 // From 1280 every column has room; below it the tags and the second line fold
 // into the Name cell and the table keeps the P&L and the actions.
 const WIDE_ONLY = 'max-xl:hidden'
@@ -134,8 +129,8 @@ function StrategyPhoneRow({
         Updated {formatIst(row.updated_at, false)}
       </p>
       <div className="flex items-center justify-end gap-2">
-        {row.status === 'running' ? (
-          <span className="text-text-3 mr-auto text-xs">Cannot delete while running</span>
+        {row.status === 'running' || row.status === 'waiting' ? (
+          <span className="text-text-3 mr-auto text-xs">Cannot delete while {row.status}</span>
         ) : null}
         {actions}
       </div>
@@ -203,8 +198,8 @@ function StrategyTableRow({
       </TableCell>
       <TableCell className="text-right">
         <div className="flex items-center justify-end gap-2">{actions}</div>
-        {row.status === 'running' ? (
-          <p className="text-text-3 pt-1 text-xs xl:hidden">Cannot delete while running</p>
+        {row.status === 'running' || row.status === 'waiting' ? (
+          <p className="text-text-3 pt-1 text-xs xl:hidden">Cannot delete while {row.status}</p>
         ) : null}
       </TableCell>
     </TableRow>
@@ -218,6 +213,11 @@ export default function StrategyList() {
   // actions are on screen without a sideways scroll.
   const phone = useMediaQuery(PHONE_QUERY)
   const [deleteTargetId, setDeleteTargetId] = useState<number | null>(null)
+  const [mtmMode, setMtmMode] = useState<RunMode>('live')
+  const [totalChartOpen, setTotalChartOpen] = useState(false)
+  const [chartStrategy, setChartStrategy] = useState<{ id: number; name: string } | null>(null)
+  const totalMtm = useTotalMtm(mtmMode)
+  const total = totalMtm.data?.data
 
   const { data, isLoading, error } = useQuery({
     queryKey: strategyQueryKeys.list({}),
@@ -243,6 +243,15 @@ export default function StrategyList() {
   const rowActions = (row: StrategySummary, className?: string) => (
     <>
       <Button
+        size={phone ? 'icon-touch' : 'icon-sm'}
+        variant="outline"
+        aria-label={`Show the MTM chart for ${row.name}`}
+        title="MTM chart"
+        onClick={() => setChartStrategy({ id: row.id, name: row.name })}
+      >
+        <ChartLine aria-hidden="true" />
+      </Button>
+      <Button
         size={phone ? 'touch' : 'xs'}
         variant="outline"
         className={className}
@@ -254,8 +263,12 @@ export default function StrategyList() {
         size={phone ? 'touch' : 'xs'}
         variant="danger-outline"
         className={className}
-        disabled={row.status === 'running'}
-        title={row.status === 'running' ? `Cannot delete while ${row.status}` : undefined}
+        disabled={row.status === 'running' || row.status === 'waiting'}
+        title={
+          row.status === 'running' || row.status === 'waiting'
+            ? `Cannot delete while ${row.status}`
+            : undefined
+        }
         onClick={() => setDeleteTargetId(row.id)}
       >
         Delete
@@ -269,9 +282,48 @@ export default function StrategyList() {
         title="Strategies"
         description="Multi-leg options strategies with end-to-end risk management. Sandbox by default; live mode requires explicit per-strategy opt-in."
         actions={
-          <Button size={phone ? 'touch' : 'default'} onClick={() => navigate('/strategy/new')}>
-            + New strategy
-          </Button>
+          <>
+            <Button
+              variant="outline"
+              size={phone ? 'touch' : 'default'}
+              onClick={() => navigate('/strategy/history')}
+            >
+              <History aria-hidden="true" />
+              History
+            </Button>
+            <Button size={phone ? 'touch' : 'default'} onClick={() => navigate('/strategy/new')}>
+              + New strategy
+            </Button>
+          </>
+        }
+      />
+
+      <StratPanel
+        title="Total MTM"
+        meta={
+          total
+            ? `Today, every ${mtmMode === 'live' ? 'Live' : 'Sandbox'} strategy added together. ${total.open_positions} open position${total.open_positions === 1 ? '' : 's'}.`
+            : `Today, every ${mtmMode === 'live' ? 'Live' : 'Sandbox'} strategy added together.`
+        }
+        actions={
+          <div className="flex items-center gap-3">
+            <ModeSwitch value={mtmMode} onChange={setMtmMode} />
+            <span
+              className={cn('font-mono text-lg font-semibold', mtmToneClass(total?.mtm))}
+              data-testid="total-mtm"
+            >
+              {totalMtm.isError ? '--' : formatRupees(total?.mtm ?? null)}
+            </span>
+            <Button
+              variant="outline"
+              size={phone ? 'icon-touch' : 'icon-sm'}
+              aria-label="Show the total MTM chart"
+              title="Total MTM chart"
+              onClick={() => setTotalChartOpen(true)}
+            >
+              <ChartLine aria-hidden="true" />
+            </Button>
+          </div>
         }
       />
 
@@ -350,115 +402,19 @@ export default function StrategyList() {
           </Table>
         )}
       </StratPanel>
-            </p>
-          ) : isLoading ? (
-            <p className="py-8 text-center text-sm text-muted-foreground">Loading…</p>
-          ) : rows.length === 0 ? (
-            <div className="space-y-3 py-8 text-center">
-              <p className="text-sm text-muted-foreground">No strategies yet.</p>
-              <Button variant="secondary" onClick={() => navigate('/strategy/new')}>
-                Create your first strategy
-              </Button>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Name</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Mode</TableHead>
-                    <TableHead>Underlying</TableHead>
-                    <TableHead>Tab</TableHead>
-                    <TableHead>Type</TableHead>
-                    <TableHead className="text-right">Realized</TableHead>
-                    <TableHead className="text-right">Unrealized</TableHead>
-                    <TableHead className="text-right">Total P&amp;L</TableHead>
-                    <TableHead>Updated</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {rows.map((row, index) => {
-                    const pnl = pnlById.get(row.id)
-                    return (
-                      <TableRow key={row.id} className={index % 2 === 0 ? 'bg-muted/30' : ''}>
-                        <TableCell>
-                          <Link to={`/strategy/${row.id}`} className="font-medium hover:underline">
-                            {row.name}
-                          </Link>
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={statusBadgeVariant(row.status)}>{row.status}</Badge>
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={row.live_enabled ? 'destructive' : 'secondary'}>
-                            {row.live_enabled ? 'LIVE-enabled' : 'SANDBOX-only'}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="font-medium">{row.underlying}</TableCell>
-                        <TableCell className="text-xs text-muted-foreground">
-                          {universeTabLabel(row.universe_tab)}
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant="outline">{row.strategy_type}</Badge>
-                        </TableCell>
-                        <TableCell
-                          className={cn('text-right font-mono', pnlToneClass(pnl?.realized))}
-                        >
-                          {pnl?.finalized ? formatPnl(pnl.realized) : formatListPnl(pnl?.realized)}
-                        </TableCell>
-                        <TableCell
-                          className={cn('text-right font-mono', pnlToneClass(pnl?.unrealized))}
-                        >
-                          {pnl?.finalized
-                            ? formatPnl(pnl.unrealized)
-                            : formatListPnl(pnl?.unrealized)}
-                        </TableCell>
-                        <TableCell
-                          className={cn(
-                            'text-right font-mono font-medium',
-                            pnlToneClass(pnl?.total)
-                          )}
-                        >
-                          {pnl?.finalized ? formatPnl(pnl.total) : formatListPnl(pnl?.total)}
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
-                          {formatIst(row.updated_at, false)}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <div className="flex items-center justify-end gap-2">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => navigate(`/strategy/${row.id}`)}
-                            >
-                              Open
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="destructive"
-                              disabled={row.status === 'running' || row.status === 'waiting'}
-                              title={
-                                row.status === 'running' || row.status === 'waiting'
-                                  ? `Cannot delete while ${row.status}`
-                                  : undefined
-                              }
-                              onClick={() => setDeleteTargetId(row.id)}
-                            >
-                              Delete
-                            </Button>
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    )
-                  })}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+
+      <TotalMtmDialog
+        open={totalChartOpen}
+        onOpenChange={setTotalChartOpen}
+        mode={mtmMode}
+        onModeChange={setMtmMode}
+      />
+      <StrategyMtmDialog
+        strategy={chartStrategy}
+        onOpenChange={(open) => {
+          if (!open) setChartStrategy(null)
+        }}
+      />
 
       <Dialog
         open={deleteTargetId !== null}
