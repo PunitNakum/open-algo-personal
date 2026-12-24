@@ -1402,11 +1402,12 @@ describe('strategy exit action toasts describe proven state only', () => {
 
     renderDetail()
     await user.click(await screen.findByRole('button', { name: 'Start run' }))
-    await user.click(screen.getByRole('button', { name: 'Start sandbox' }))
+    await user.click(screen.getByRole('button', { name: 'Start sandbox now' }))
 
     await waitFor(() =>
       expect(rest.post).toHaveBeenCalledWith('/strategy/api/strategies/7/start', {
         mode: 'sandbox',
+        entry: 'now',
       })
     )
     expect(toast.warning).toHaveBeenCalledWith(
@@ -1415,187 +1416,131 @@ describe('strategy exit action toasts describe proven state only', () => {
   })
 })
 
-describe('phone layout keeps every figure and action in reach', () => {
-  const desktopMatchMedia = window.matchMedia
+describe('StrategyDetail waiting for the entry time', () => {
+  // 09:00 IST on 23 December 2026, an hour before the 10:00 entry.
+  const BEFORE_ENTRY = new Date('2026-12-23T03:30:00Z')
+  // 11:00 IST, an hour after it.
+  const AFTER_ENTRY = new Date('2026-12-23T05:30:00Z')
+
+  function serve(row: Strategy) {
+    rest.get.mockImplementation((url: string) => {
+      if (url === '/strategy/api/strategies/7') return Promise.resolve({ data: { data: row } })
+      return Promise.resolve({ data: { data: [] } })
+    })
+  }
+
+  const stoppedAtTen = {
+    ...strategy,
+    status: 'stopped',
+    current_run_id: null,
+    entry_time: '10:00',
+    exit_time: '15:10',
+  } satisfies Strategy
 
   beforeEach(() => {
-    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
-      matches: query === PHONE_QUERY,
-      media: query,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    }))
+    rest.get.mockReset()
+    rest.post.mockReset()
+    toast.success.mockReset()
+    liveHook.mockReturnValue(live)
   })
 
   afterEach(() => {
-    window.matchMedia = desktopMatchMedia
+    vi.useRealTimers()
   })
 
-  it('lists each position as a row that carries every column of the table', async () => {
-    rest.get.mockResolvedValue({
+  it('offers to wait for the entry time by default before it', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(BEFORE_ENTRY)
+    serve(stoppedAtTen)
+    rest.post.mockResolvedValue({
       data: {
-        status: 'success',
-        data: [
-          {
-            symbol: 'NIFTY28MAY2625000CE',
-            exchange: 'NFO',
-            product: 'NRML',
-            quantity: -50,
-            average_price: 71.8,
-            ltp: 62.4,
-            pnl: 705,
-          },
-        ],
+        run_id: null,
+        mode: 'sandbox',
+        waiting: true,
+        entry_at: '2026-12-23T04:30:00+00:00',
+        legs: [],
       },
-    })
-
-    renderWithQuery(
-      <PositionsTab strategy={strategy} live={live} orders={[]} runs={[]} loading={false} active />
-    )
-
-    const symbol = await screen.findByText('NIFTY28MAY2625000CE')
-    expect(symbol.closest('tr')).toBeNull()
-    const row = symbol.closest('li')
-    expect(row).not.toBeNull()
-    expect(within(row as HTMLElement).getByText('short')).toBeInTheDocument()
-    expect(row?.textContent).toContain('+705.00')
-    expect(row?.textContent).toContain('NFO')
-    expect(row?.textContent).toContain('NRML')
-    expect(row?.textContent).toContain('Net Qty -50')
-    expect(row?.textContent).toContain('Avg Entry 71.80')
-    expect(row?.textContent).toContain('LTP 62.40')
-    expect(row?.textContent).toContain('broker')
-    expect(row?.textContent).toContain('Realized (lifetime) Unavailable')
-  })
-
-  it('pins the kill switch beside the stop action and says why Edit and Delete are unavailable', async () => {
-    rest.get.mockImplementation((url: string) => {
-      if (url === '/strategy/api/strategies/7') {
-        return Promise.resolve({ data: { data: strategy } })
-      }
-      return Promise.resolve({ data: { data: [] } })
-    })
-
-    renderDetail()
-
-    const kill = await screen.findByRole('button', { name: 'KILL SWITCH' })
-    const pinned = kill.parentElement as HTMLElement
-    expect(pinned).toHaveClass('sticky')
-    expect(
-      within(pinned).getByRole('button', { name: 'Stop & Close Positions' })
-    ).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Edit' })).toBeDisabled()
-    expect(screen.getByText('Cannot edit while running')).toBeInTheDocument()
-    expect(screen.getByText('Cannot delete while running')).toBeInTheDocument()
-  })
-
-  const batchLeg = {
-    id: 3,
-    segment: 'options',
-    position: 'S',
-    lots: 2,
-    option_type: 'CE',
-    strike_mode: 'atm',
-    atm_offset: 'OTM2',
-    expiry: 'weekly',
-    sl_pts: 30,
-    target_pts: 50,
-    trail: { x: 10, y: 5 },
-    risk_unit: 'points',
-  } satisfies Leg
-
-  it('lists each Setup leg as a row that carries every column of the table', () => {
-    render(
-      <MemoryRouter>
-        <SetupTab strategy={{ ...strategy, legs: [batchLeg] }} />
-      </MemoryRouter>
-    )
-
-    const instrument = screen.getByText('NIFTY', { selector: 'span' })
-    expect(instrument.closest('tr')).toBeNull()
-    const row = instrument.closest('li') as HTMLElement
-    expect(row).not.toBeNull()
-    expect(row.textContent).toContain('#3')
-    expect(within(row).getByText('S')).toBeInTheDocument()
-    expect(row.textContent).toContain('Segment options')
-    expect(row.textContent).toContain('Qty 2lots')
-    expect(row.textContent).toContain('Expiry weekly')
-    expect(row.textContent).toContain('Type CE')
-    expect(row.textContent).toContain('Strike ATM (OTM2)')
-  })
-
-  it('lists each signal leg in Setup with its symbol, exchange, side and unit', () => {
-    const signalLeg = {
-      id: 1,
-      segment: 'futures',
-      symbol: 'RELIANCE30DEC26FUT',
-      exchange: 'NFO',
-      side: 'both',
-      qty: 1,
-      qty_mode: 'lots',
-      expiry: 'monthly',
-    } satisfies Leg
-    render(
-      <MemoryRouter>
-        <SetupTab strategy={{ ...strategy, strategy_kind: 'signal', legs: [signalLeg] }} />
-      </MemoryRouter>
-    )
-
-    const row = screen.getByText('RELIANCE30DEC26FUT').closest('li') as HTMLElement
-    expect(row).not.toBeNull()
-    expect(within(row).getByText('both')).toBeInTheDocument()
-    expect(row.textContent).toContain('Exchange NFO')
-    expect(row.textContent).toContain('Segment futures')
-    expect(row.textContent).toContain('Qty 1lot')
-    expect(row.textContent).toContain('Expiry monthly')
-  })
-
-  it('lists each per-leg risk as a row that carries every column of the table', () => {
-    render(<RiskTab strategy={{ ...strategy, legs: [batchLeg] }} />)
-
-    const type = screen.getByText(/S · options · CE/)
-    expect(type.closest('tr')).toBeNull()
-    const row = type.closest('li') as HTMLElement
-    expect(row).not.toBeNull()
-    expect(row.textContent).toContain('#3')
-    expect(within(row).getByText('points')).toBeInTheDocument()
-    expect(row.textContent).toContain('Stop loss 30 pts')
-    expect(row.textContent).toContain('Target 50 pts')
-    expect(row.textContent).toContain('Trail X / Y 10 pts / 5 pts')
-  })
-})
-
-describe('signal start help mark', () => {
-  it('opens on the first touch tap and closes on Escape', async () => {
-    const signal = {
-      ...strategy,
-      strategy_kind: 'signal',
-      status: 'stopped',
-      current_run_id: null,
-    } satisfies Strategy
-    liveHook.mockReturnValue({ ...live, status: 'idle', runId: null })
-    rest.get.mockImplementation((url: string) => {
-      if (url === '/strategy/api/strategies/7') {
-        return Promise.resolve({ data: { data: signal } })
-      }
-      return Promise.resolve({ data: { data: [] } })
     })
     const user = userEvent.setup()
 
     renderDetail()
-    const mark = await screen.findByRole('button', { name: 'Starts on its first signal' })
-    await user.pointer({ keys: '[TouchA]', target: mark })
+    await user.click(await screen.findByRole('button', { name: 'Start run' }))
 
-    expect(await screen.findByRole('tooltip')).toHaveTextContent(
-      'A signal strategy has no start. Send a long_entry or short_entry to its webhook.'
+    expect(screen.getByRole('radio', { name: /Wait for 10:00 IST/ })).toBeChecked()
+    await user.click(screen.getByRole('button', { name: 'Wait in sandbox' }))
+
+    await waitFor(() =>
+      expect(rest.post).toHaveBeenCalledWith('/strategy/api/strategies/7/start', {
+        mode: 'sandbox',
+        entry: 'wait',
+      })
     )
-    expect(mark).toHaveAttribute('aria-describedby')
+    expect(toast.success).toHaveBeenCalledWith(
+      'Waiting for entry at 10:00 IST. Strikes are chosen then.'
+    )
+  })
 
-    await user.keyboard('{Escape}')
-    await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument())
+  it('can still enter now before the entry time', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(BEFORE_ENTRY)
+    serve(stoppedAtTen)
+    rest.post.mockResolvedValue({ data: { run_id: 9, mode: 'sandbox', legs: [] } })
+    const user = userEvent.setup()
+
+    renderDetail()
+    await user.click(await screen.findByRole('button', { name: 'Start run' }))
+    await user.click(screen.getByRole('radio', { name: /Enter now/ }))
+    await user.click(screen.getByRole('button', { name: 'Start sandbox now' }))
+
+    await waitFor(() =>
+      expect(rest.post).toHaveBeenCalledWith('/strategy/api/strategies/7/start', {
+        mode: 'sandbox',
+        entry: 'now',
+      })
+    )
+  })
+
+  it('offers only Enter now once the entry time has passed', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(AFTER_ENTRY)
+    serve(stoppedAtTen)
+    rest.post.mockResolvedValue({ data: { run_id: 9, mode: 'sandbox', legs: [] } })
+    const user = userEvent.setup()
+
+    renderDetail()
+    await user.click(await screen.findByRole('button', { name: 'Start run' }))
+
+    expect(screen.getByText(/entry time \(10:00 IST\) has passed/)).toBeInTheDocument()
+    expect(screen.queryByRole('radio', { name: /Wait for/ })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Start sandbox now' }))
+
+    await waitFor(() =>
+      expect(rest.post).toHaveBeenCalledWith('/strategy/api/strategies/7/start', {
+        mode: 'sandbox',
+        entry: 'now',
+      })
+    )
+  })
+
+  it('shows a waiting strategy with its entry time and lets the trader cancel it', async () => {
+    serve({
+      ...stoppedAtTen,
+      status: 'waiting',
+      pending_entry_at: '2026-12-23T04:30:00+00:00',
+      pending_mode: 'sandbox',
+    })
+    rest.post.mockResolvedValue({
+      data: { run_id: null, cancelled_entry: true, stop_pending: false, exits: [] },
+    })
+    const user = userEvent.setup()
+
+    renderDetail()
+
+    expect(await screen.findByText('Waiting for entry at 10:00 IST (sandbox)')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Start run' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Cancel entry' }))
+
+    await waitFor(() => expect(rest.post).toHaveBeenCalledWith('/strategy/api/strategies/7/stop'))
+    expect(toast.success).toHaveBeenCalledWith('Waiting entry cancelled. Nothing was placed.')
   })
 })

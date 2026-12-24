@@ -27,6 +27,7 @@ first can be rejected for margin it would have had once the long leg existed.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 from database import strategy_module_db as store
@@ -38,7 +39,7 @@ from services.strategy_module import (
     state,
 )
 from services.strategy_module.audit_messages import leg_close_requested_message
-from services.strategy_module.symbol_resolver import resolve_leg
+from services.strategy_module.symbol_resolver import PREMIUM_RULE_TEXT, resolve_leg
 from utils import real_threading
 from utils.logging import get_logger
 
@@ -97,6 +98,13 @@ class StartResult:
     error: str | None = None
     #: Per-leg outcome, so a caller can say which leg failed and why.
     legs: list[dict[str, Any]] = field(default_factory=list)
+    #: The start was accepted and the strategy now waits for its entry time.
+    #: ``ok`` is True and there is no run yet.
+    waiting: bool = False
+    #: Today's entry time had passed, so the start entered nothing today.
+    skipped: bool = False
+    #: The entry time the strategy waits for, or the one that was missed.
+    entry_at: datetime | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -305,8 +313,21 @@ def start_run(
     mode: str,
     trigger_source: str = "manual",
     webhook_event_id: int | None = None,
+    entry_policy: str = "now",
+    from_wait_only: bool = False,
 ) -> StartResult:
-    """Start a strategy, or explain why it did not start."""
+    """Start a strategy, or explain why it did not start.
+
+    ``entry_policy`` says what a start before the strategy's entry time does
+    (``services.strategy_module.pending_entry.decide``): ``now`` enters at once
+    (webhooks, the REST API, Enter now), ``wait`` waits and refuses once the
+    time has passed (the Start dialog), ``schedule`` waits and skips today's
+    entry once it has passed (the scheduler). A wait resolves nothing: the
+    strikes are chosen when the entry time arrives.
+
+    ``from_wait_only`` is the entry job's: it enters only a strategy still
+    waiting, so a cancel that lands first leaves nothing to enter.
+    """
     strategy_row = store.get_strategy(strategy_id, user_id)
     if not strategy_row:
         return StartResult(ok=False, error="Strategy not found")
@@ -337,10 +358,30 @@ def start_run(
             error="This strategy is not enabled for live trading. Enable it first.",
         )
 
-    strategy = store.strategy_to_dict(strategy_row)
     api_key = _api_key_for(user_id)
     if not api_key:
         return StartResult(ok=False, error="No API key is configured for this user")
+
+    from services.strategy_module import pending_entry
+
+    decision = pending_entry.decide(strategy_row, entry_policy)
+    if decision.action == "refuse":
+        return StartResult(ok=False, error=decision.reason, entry_at=decision.due_at)
+    if decision.action == "skip":
+        pending_entry.record_skip(strategy_id, user_id, decision.reason, trigger_source)
+        return StartResult(ok=False, skipped=True, error=decision.reason, entry_at=decision.due_at)
+    if decision.action == "wait":
+        waited, error = pending_entry.wait_for_entry(
+            strategy_id, user_id, mode, trigger_source, decision.due_at
+        )
+        if not waited:
+            return StartResult(ok=False, error=error, entry_at=decision.due_at)
+        return StartResult(ok=True, waiting=True, entry_at=decision.due_at)
+
+    # Entering now. A strategy waiting for its entry time is entered from the
+    # wait (a webhook, or the entry job itself), and the wait ends with the claim.
+    claim_from = "waiting" if from_wait_only or strategy_row.status == "waiting" else "stopped"
+    strategy = store.strategy_to_dict(strategy_row)
 
     # Resolve everything before claiming anything. A leg that cannot be
     # resolved must not leave a half-started run behind, and resolution is the
@@ -354,8 +395,17 @@ def start_run(
 
     # One conditional UPDATE, not a read then a write. The UI, the scheduler
     # and a webhook can all fire at the same instant.
-    if not store.claim_strategy_for_run(strategy_id):
+    claimed = store.claim_strategy_for_run(strategy_id, from_status=claim_from)
+    if not claimed and claim_from == "waiting" and not from_wait_only:
+        # The wait was cancelled between the read and the claim. A start that
+        # enters now still enters, from stopped.
+        claimed = store.claim_strategy_for_run(strategy_id)
+    if not claimed:
+        if from_wait_only:
+            return StartResult(ok=False, error="The waiting entry was cancelled")
         return StartResult(ok=False, error="This strategy is already running")
+    if claim_from == "waiting":
+        pending_entry.remove_entry_job(strategy_id)
 
     run_id: int | None = None
     placement_progress: dict[str, set[str]] = {"dispatch_attempted": set()}
@@ -537,6 +587,20 @@ def _binding_for(
     return broker_binding.for_run(run_id, api_key=api_key, user_id=user_id)
 
 
+def _premium_pick(outcome: Any) -> dict[str, Any] | None:
+    """The premium rule a resolved leg was chosen by, or None for any other leg."""
+    detail = outcome.detail or {}
+    mode = detail.get("strike_mode")
+    if mode not in PREMIUM_RULE_TEXT or detail.get("premium") is None:
+        return None
+    return {
+        "rule": mode,
+        "target": detail.get("premium_target"),
+        "premium": detail.get("premium"),
+        "strike": outcome.strike,
+    }
+
+
 def _resolve_all_legs(
     strategy: dict[str, Any], api_key: str
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -598,6 +662,9 @@ def _resolve_all_legs(
                 # nothing recorded it anywhere.
                 "expiry_fallback": bool((outcome.detail or {}).get("expiry_fallback")),
                 "expiry_rank": (outcome.detail or {}).get("expiry_rank"),
+                # Set only on a leg whose strike was chosen by premium: the
+                # rule, the figure asked for and the price it was chosen at.
+                "premium_pick": _premium_pick(outcome),
                 "sl_pts": leg.get("sl_pts"),
                 "target_pts": leg.get("target_pts"),
                 "trail": leg.get("trail") or {},
@@ -772,6 +839,23 @@ def _place_entries(
                 run_id=run_id,
                 leg_id=leg["leg_id"],
                 severity="warn",
+            )
+
+        pick = leg.get("premium_pick")
+        if pick:
+            # The strike a premium rule lands on moves with the market, so the
+            # run records which one it was and why, before the order goes out.
+            _emit(
+                strategy["id"],
+                user_id,
+                "leg_strike_selected",
+                (
+                    f"Leg {leg['leg_id']}: premium {PREMIUM_RULE_TEXT[pick['rule']]} "
+                    f"{pick['target']:g} chose {leg['symbol']} at {pick['premium']:g}"
+                ),
+                run_id=run_id,
+                leg_id=leg["leg_id"],
+                severity="info",
             )
 
         action = _position_to_action(leg["position"])

@@ -56,7 +56,18 @@ def stop_run(
     sender asked for it to be stopped and it is stopped; answering with an error
     would make a duplicate alert look like a fault worth retrying.
     """
-    from services.strategy_module import engine
+    from services.strategy_module import engine, pending_entry
+
+    if getattr(strategy, "status", None) == "waiting":
+        # Waiting for its entry time: nothing is held, so the stop cancels the
+        # wait. If the entry claimed it meanwhile, the run is stopped below.
+        if pending_entry.cancel(strategy.id, str(strategy.user_id)):
+            return EngineResult(ok=True, run_id=None)
+        from database import strategy_module_db as store
+
+        fresh = store.get_strategy_unscoped(strategy.id)
+        if fresh is not None:
+            strategy = fresh
 
     run_id = getattr(strategy, "current_run_id", None)
     if not run_id:

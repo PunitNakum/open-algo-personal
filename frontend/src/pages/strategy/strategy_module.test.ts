@@ -15,13 +15,16 @@ import {
   DIRECTION_ACCEPTS,
   defaultQtyMode,
   derivativeExchangeFor,
+  entryWaitOption,
   favorablePeakPoints,
   filterStrikes,
   formatIst,
+  formatIstClock,
   formatListPnl,
   formatPnl,
   freshSignalLeg,
   isDerivativeExchange,
+  isPremiumMode,
   isWholeLots,
   type Leg,
   legToPayload,
@@ -33,12 +36,14 @@ import {
   monthlyExpiries,
   type Order,
   parseExpiryDate,
+  premiumRuleText,
   productHintForLegs,
   type QtyMode,
   resolvedQuantity,
   resolveExpiryRank,
   SIGNAL_LEG_SEGMENTS,
   SIGNAL_MODE_TABS,
+  STRIKE_MODE_OPTIONS,
   segmentSuitsExchange,
   signalSegmentsForTab,
   sortExpiries,
@@ -859,8 +864,18 @@ describe('collapseToUnderlyings', () => {
     // "RELIANCE INDUSTRIES LTD" in the picker and stored it as the underlying.
     const results = collapseToUnderlyings(
       [
-        { symbol: 'RELIANCE', name: 'RELIANCE INDUSTRIES LTD', exchange: 'NSE', instrumenttype: 'EQ' },
-        { symbol: 'RELINFRA', name: 'RELIANCE INFRASTRUCTU LTD', exchange: 'NSE', instrumenttype: 'EQ' },
+        {
+          symbol: 'RELIANCE',
+          name: 'RELIANCE INDUSTRIES LTD',
+          exchange: 'NSE',
+          instrumenttype: 'EQ',
+        },
+        {
+          symbol: 'RELINFRA',
+          name: 'RELIANCE INFRASTRUCTU LTD',
+          exchange: 'NSE',
+          instrumenttype: 'EQ',
+        },
       ],
       'RELIANCE'
     )
@@ -953,6 +968,58 @@ describe('legToPayload, batch', () => {
     )
     expect(direct.strike).toBe(24500)
     expect(direct).not.toHaveProperty('atm_offset')
+  })
+
+  it.each([
+    'premium_closest',
+    'premium_gte',
+    'premium_lte',
+  ] as const)('sends only the premium on a %s leg', (mode) => {
+    // A form that still holds an offset and a strike from earlier modes must
+    // not send them: the validator refuses either beside a premium.
+    const payload = legToPayload(
+      { ...BATCH_OPTION_LEG, strike_mode: mode, premium: 102.5, strike: 24500 },
+      'batch'
+    )
+    expect(payload.strike_mode).toBe(mode)
+    expect(payload.premium).toBe(102.5)
+    expect(payload).not.toHaveProperty('atm_offset')
+    expect(payload).not.toHaveProperty('strike')
+  })
+
+  it('does not send a premium left over on an ATM leg', () => {
+    const payload = legToPayload({ ...BATCH_OPTION_LEG, premium: 102.5 }, 'batch')
+    expect(payload).not.toHaveProperty('premium')
+  })
+})
+
+describe('premium strike modes', () => {
+  it('reads each rule the way the strategy page shows it', () => {
+    expect(premiumRuleText('premium_gte', 100)).toBe('Premium >= 100')
+    expect(premiumRuleText('premium_lte', 80.5)).toBe('Premium <= 80.5')
+    expect(premiumRuleText('premium_closest', 50)).toBe('Premium ~ 50')
+  })
+
+  it('knows which modes choose by premium', () => {
+    expect(isPremiumMode('premium_gte')).toBe(true)
+    expect(isPremiumMode('atm')).toBe(false)
+    expect(isPremiumMode('strike')).toBe(false)
+    expect(isPremiumMode(null)).toBe(false)
+  })
+
+  it('offers every mode the server accepts, once each', () => {
+    const offered = STRIKE_MODE_OPTIONS.map((option) => option.value)
+    expect(offered).toEqual(['atm', 'strike', 'premium_closest', 'premium_gte', 'premium_lte'])
+  })
+
+  it('drops the premium when a leg is converted to signal mode and back', () => {
+    const premiumLeg: Leg = { ...BATCH_OPTION_LEG, strike_mode: 'premium_gte', premium: 100 }
+    const back = convertLegKind(
+      convertLegKind(premiumLeg, 'signal', 'stocks_fno'),
+      'batch',
+      'stocks_fno'
+    )
+    expect(back.premium).toBeNull()
   })
 
   it('omits expiry on a cash leg, which the validator refuses outright', () => {
@@ -1563,5 +1630,44 @@ describe('withQtyMode converts once the lot size is known', () => {
   it('still keeps the number when the lot size is unknown', () => {
     const leg: Leg = { id: 1, segment: 'futures', exchange: 'NFO', qty: 4, qty_mode: 'lots' }
     expect(withQtyMode(leg, 'units', null).qty).toBe(4)
+  })
+})
+
+describe('entryWaitOption', () => {
+  const batch = { strategy_kind: 'batch' as const, entry_time: '10:00' }
+
+  it('can wait before the entry time (IST, not the browser zone)', () => {
+    // 09:59 IST is 04:29 UTC.
+    expect(entryWaitOption(batch, new Date('2026-12-23T04:29:00Z'))).toEqual({
+      canWait: true,
+      passed: false,
+      entryTime: '10:00',
+    })
+  })
+
+  it('cannot wait from the entry minute on', () => {
+    expect(entryWaitOption(batch, new Date('2026-12-23T04:30:00Z'))).toEqual({
+      canWait: false,
+      passed: true,
+      entryTime: '10:00',
+    })
+  })
+
+  it('offers nothing for a signal strategy or one with no entry time', () => {
+    const now = new Date('2026-12-23T03:00:00Z')
+    expect(entryWaitOption({ strategy_kind: 'signal', entry_time: '10:00' }, now).entryTime).toBe(
+      null
+    )
+    expect(entryWaitOption({ strategy_kind: 'batch', entry_time: null }, now).canWait).toBe(false)
+  })
+})
+
+describe('formatIstClock', () => {
+  it('reads a UTC instant as the IST clock time', () => {
+    expect(formatIstClock('2026-12-23T04:30:00+00:00')).toBe('10:00')
+  })
+
+  it('shows a dash for nothing', () => {
+    expect(formatIstClock(null)).toBe('—')
   })
 })

@@ -6,7 +6,8 @@ leg has to become an exact contract that the master contract confirms exists,
 with the lot size and tick size that contract actually carries.
 
 This module does that translation and nothing else. It reads the master
-contract database and may fetch one quote, but it holds no state, starts no
+contract database and may fetch quotes (the underlying, and for a leg chosen
+by premium one multiquote of the chain around ATM), but it holds no state, starts no
 thread, touches no Flask object and never places an order, so a strategy can
 resolve its whole basket up front and fail before the first leg is sent. That
 matters because a basket fails leg by leg: by the time leg three is refused,
@@ -18,7 +19,8 @@ Everything the resolver needs already exists elsewhere and is delegated to:
 * ``services.expiry_service.get_expiry_dates`` for the live expiry calendar,
 * ``services.option_symbol_service`` for the underlying quote reference, the
   ATM and offset arithmetic, the strikes cache and the symbol construction,
-* ``services.quotes_service.get_quotes`` for the underlying LTP.
+* ``services.quotes_service.get_quotes`` for the underlying LTP, and
+  ``get_multiquotes`` for the option premiums a premium-chosen strike needs.
 
 Two things are worth knowing before reading further.
 
@@ -60,7 +62,31 @@ EXPIRY_RANKS = ("weekly", "next_week", "monthly", "next_month", "current", "next
 SEGMENTS = ("cash", "futures", "options")
 
 #: How an option leg names its strike.
-STRIKE_MODES = ("atm", "strike")
+#:
+#: ``premium_gte`` and ``premium_lte`` pick by the option's own last price
+#: rather than by distance from the money: the cheapest strike still at or
+#: above the premium, or the dearest strike still at or below it.
+#: ``premium_closest`` picks the strike whose premium is nearest the figure,
+#: from either side.
+STRIKE_MODES = ("atm", "strike", "premium_closest", "premium_gte", "premium_lte")
+
+#: The strike modes that choose by premium and so need the chain priced.
+PREMIUM_MODES = frozenset({"premium_closest", "premium_gte", "premium_lte"})
+
+#: Strikes priced either side of ATM when choosing by premium. A full index
+#: chain lists 150 to 260 strikes per option type; quoting all of them at every
+#: entry is a large request on a busy broker, and a premium worth trading sits
+#: well inside fifty strikes of the money. A match on the outermost strike of a
+#: chain cut short here is refused rather than taken, because the true match
+#: may lie past the cut.
+PREMIUM_STRIKE_WINDOW = 50
+
+#: How each premium mode reads in a sentence, for messages and run events.
+PREMIUM_RULE_TEXT = {
+    "premium_closest": "closest to",
+    "premium_gte": "at or above",
+    "premium_lte": "at or below",
+}
 
 #: Offsets from the money, in strike steps. Bounded at five because a basket
 #: that reaches further than that is nearly always a typo, and an unbounded
@@ -841,6 +867,169 @@ def _resolve_atm_strike(
     return atm_strike, target, None, None
 
 
+def _premium_of(item: Any) -> float | None:
+    """The last price in one multiquote result, or None if it has none.
+
+    A zero is no price: brokers report 0 for a contract that has not traded,
+    and choosing a strike because it "costs nothing" picks the one strike
+    nobody is quoting.
+    """
+    if not isinstance(item, Mapping) or item.get("error"):
+        return None
+    data = item.get("data")
+    if not isinstance(data, Mapping):
+        return None
+    ltp = data.get("ltp")
+    return float(ltp) if _is_positive_number(ltp) else None
+
+
+def _resolve_premium_strike(
+    base_symbol: str,
+    option_exchange: str,
+    expiry_symbol: str,
+    option_type: str,
+    mode: str,
+    premium: float,
+    ltp: float,
+    api_key: str | None,
+) -> tuple[float | None, float | None, str | None, str | None, dict[str, Any]]:
+    """``(atm, target, error, code, detail)`` for a leg chosen by premium.
+
+    Prices the strikes listed for this expiry and option type within
+    :data:`PREMIUM_STRIKE_WINDOW` of ATM in one multiquote, then applies the
+    rule:
+
+    * ``premium_gte``: the lowest premium that is at or above the figure;
+    * ``premium_lte``: the highest premium that is at or below it;
+    * ``premium_closest``: the premium nearest it, from either side.
+
+    Two strikes that qualify equally go to the one nearer the money, which is
+    the more liquid of the two. A strike with no last price is skipped, never
+    read as free. A match on the outermost priced strike of a window cut short
+    of the chain is refused: the true match may lie past the cut.
+    """
+    detail: dict[str, Any] = {}
+    rule = PREMIUM_RULE_TEXT[mode]
+    wanted = f"{base_symbol} {expiry_symbol} {option_type}"
+
+    strikes = sorted(
+        option_symbol_service.get_available_strikes(
+            base_symbol, expiry_symbol, option_type, option_exchange
+        )
+        or []
+    )
+    if not strikes:
+        return (
+            None,
+            None,
+            f"No {option_type} strikes listed for {base_symbol} expiring {expiry_symbol} "
+            f"on {option_exchange}. Check the expiry, or re-download the master contract.",
+            "no_strikes",
+            detail,
+        )
+
+    atm_strike = option_symbol_service.find_atm_strike_from_actual(ltp, strikes)
+    if atm_strike is None or atm_strike not in strikes:
+        return (
+            None,
+            None,
+            f"Could not pick an ATM strike for {base_symbol} from a last price of {ltp!r}.",
+            "no_atm_strike",
+            detail,
+        )
+
+    centre = strikes.index(atm_strike)
+    low = max(0, centre - PREMIUM_STRIKE_WINDOW)
+    high = min(len(strikes), centre + PREMIUM_STRIKE_WINDOW + 1)
+    window = strikes[low:high]
+    cut_below = low > 0
+    cut_above = high < len(strikes)
+
+    symbols = {
+        strike: option_symbol_service.construct_option_symbol(
+            base_symbol, expiry_symbol, strike, option_type
+        )
+        for strike in window
+    }
+    ok, response, _status = quotes_service.get_multiquotes(
+        [{"symbol": symbol, "exchange": option_exchange} for symbol in symbols.values()],
+        api_key=api_key,
+    )
+    if not ok:
+        reason = (response or {}).get("message") or "the broker did not answer"
+        return (
+            atm_strike,
+            None,
+            f"Could not price the {wanted} chain to choose a strike by premium: {reason}.",
+            "quote_failed",
+            detail,
+        )
+
+    by_symbol: dict[str, float] = {}
+    for item in (response or {}).get("results") or []:
+        price = _premium_of(item)
+        if price is not None and isinstance(item.get("symbol"), str):
+            by_symbol[item["symbol"]] = price
+
+    priced = [
+        (strike, by_symbol[symbols[strike]]) for strike in window if symbols[strike] in by_symbol
+    ]
+    detail["strikes_priced"] = len(priced)
+    if not priced:
+        return (
+            atm_strike,
+            None,
+            f"None of the {len(window)} {wanted} strikes around ATM "
+            f"{_strike_text(atm_strike)} has a last price, so none can be chosen by premium.",
+            "no_premiums",
+            detail,
+        )
+
+    def nearness(strike: float) -> float:
+        return abs(strike - atm_strike)
+
+    if mode == "premium_gte":
+        candidates = [pair for pair in priced if pair[1] >= premium]
+        choice = min(candidates, key=lambda pair: (pair[1], nearness(pair[0])), default=None)
+    elif mode == "premium_lte":
+        candidates = [pair for pair in priced if pair[1] <= premium]
+        choice = min(candidates, key=lambda pair: (-pair[1], nearness(pair[0])), default=None)
+    else:
+        choice = min(
+            priced, key=lambda pair: (abs(pair[1] - premium), nearness(pair[0])), default=None
+        )
+
+    if choice is None:
+        cheapest = min(price for _strike, price in priced)
+        dearest = max(price for _strike, price in priced)
+        return (
+            atm_strike,
+            None,
+            f"No {wanted} strike trades {rule} {premium:g}: the {len(priced)} strikes "
+            f"checked around ATM {_strike_text(atm_strike)} trade between {cheapest:g} "
+            f"and {dearest:g}.",
+            "premium_not_found",
+            detail,
+        )
+
+    strike, price = choice
+    at_cut_edge = (strike == priced[0][0] and cut_below) or (strike == priced[-1][0] and cut_above)
+    if at_cut_edge:
+        return (
+            atm_strike,
+            None,
+            f"The best {wanted} match for a premium {rule} {premium:g} is "
+            f"{_strike_text(strike)} at {price:g}, the last strike checked "
+            f"{PREMIUM_STRIKE_WINDOW} strikes from ATM. A better match may lie further "
+            "out, so no strike was chosen. Use a premium nearer the money.",
+            "premium_out_of_range",
+            detail,
+        )
+
+    detail["premium"] = price
+    return atm_strike, strike, None, None, detail
+
+
 def resolve_leg(
     leg: Mapping[str, Any],
     underlying: str,
@@ -863,10 +1052,12 @@ def resolve_leg(
                             and options only; default "current".
             ``option_type`` "CE" or "PE". Options only.
             ``strike_mode`` "atm" or "strike". Options only, default "atm".
-            ``atm_offset``  "ATM", "ITM1".."ITM50", "OTM1".."OTM50", default
+            ``atm_offset``  "ATM", "ITM1".."ITM5", "OTM1".."OTM5", default
                             "ATM". Used when ``strike_mode`` is "atm".
             ``strike``      An absolute strike, fractional allowed. Used when
                             ``strike_mode`` is "strike".
+            ``premium``     The option price to choose a strike by. Used when
+                            ``strike_mode`` is one of :data:`PREMIUM_MODES`.
             ``strike_int``  Optional strike interval. Supplying it switches the
                             ATM calculation from the listed strikes to plain
                             arithmetic.
@@ -1133,19 +1324,35 @@ def _resolve_options_leg(
         # truncating its strike names one that does not exist.
         target_strike = float(declared)
     else:
-        offset_raw = _leg_value(leg, "atm_offset", "atmOffset", "offset") or "ATM"
-        offset = str(offset_raw).strip().upper()
-        if not ATM_OFFSET_PATTERN.match(offset):
-            return _fail_leg(
-                "invalid_offset",
-                f"Unknown offset {offset_raw!r} on a {base_symbol} option leg. "
-                "Supported offsets are ATM, ITM1 to ITM50 and OTM1 to OTM50.",
-                exchange=exchange,
-                expiry=expiry.expiry,
-                expiry_symbol=expiry.expiry_symbol,
-                **context,
-            )
-        detail["atm_offset"] = offset
+        premium_target: float | None = None
+        if strike_mode in PREMIUM_MODES:
+            declared_premium = _leg_value(leg, "premium")
+            if not _is_positive_number(declared_premium):
+                return _fail_leg(
+                    "invalid_premium",
+                    f"Premium {declared_premium!r} on a {base_symbol} option leg is not a "
+                    "usable price. A premium must be a number above zero.",
+                    exchange=exchange,
+                    expiry=expiry.expiry,
+                    expiry_symbol=expiry.expiry_symbol,
+                    **context,
+                )
+            premium_target = float(declared_premium)
+            detail["premium_target"] = premium_target
+        else:
+            offset_raw = _leg_value(leg, "atm_offset", "atmOffset", "offset") or "ATM"
+            offset = str(offset_raw).strip().upper()
+            if not ATM_OFFSET_PATTERN.match(offset):
+                return _fail_leg(
+                    "invalid_offset",
+                    f"Unknown offset {offset_raw!r} on a {base_symbol} option leg. "
+                    "Supported offsets are ATM, ITM1 to ITM5 and OTM1 to OTM5.",
+                    exchange=exchange,
+                    expiry=expiry.expiry,
+                    expiry_symbol=expiry.expiry_symbol,
+                    **context,
+                )
+            detail["atm_offset"] = offset
 
         if underlying_ltp is not None:
             if not _is_positive_number(underlying_ltp):
@@ -1175,15 +1382,28 @@ def _resolve_options_leg(
             detail["quote_symbol"] = quote.symbol
             detail["quote_exchange"] = quote.exchange
 
-        atm_strike, target_strike, error, code = _resolve_atm_strike(
-            base_symbol=base_symbol,
-            option_exchange=exchange,
-            expiry_symbol=expiry.expiry_symbol,
-            option_type=option_type,
-            offset=offset,
-            ltp=ltp,
-            strike_int=_leg_value(leg, "strike_int", "strikeInt", "strike_interval"),
-        )
+        if premium_target is not None:
+            atm_strike, target_strike, error, code, picked = _resolve_premium_strike(
+                base_symbol=base_symbol,
+                option_exchange=exchange,
+                expiry_symbol=expiry.expiry_symbol,
+                option_type=option_type,
+                mode=strike_mode,
+                premium=premium_target,
+                ltp=ltp,
+                api_key=api_key,
+            )
+            detail.update(picked)
+        else:
+            atm_strike, target_strike, error, code = _resolve_atm_strike(
+                base_symbol=base_symbol,
+                option_exchange=exchange,
+                expiry_symbol=expiry.expiry_symbol,
+                option_type=option_type,
+                offset=offset,
+                ltp=ltp,
+                strike_int=_leg_value(leg, "strike_int", "strikeInt", "strike_interval"),
+            )
         if target_strike is None:
             return _fail_leg(
                 code or "no_strikes",

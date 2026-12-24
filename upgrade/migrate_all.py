@@ -88,6 +88,7 @@ MIGRATIONS = [
     ("migrate_watchlist.py", "Charting Terminal Watchlists"),
     ("migrate_strategy_module.py", "Strategy Module (multi-leg options + RMS)"),
     ("migrate_strategy_universe_tab.py", "Strategy Module Universe Tab Normalization"),
+    ("migrate_strategy_pending_entry.py", "Strategy Module Wait for Entry Time"),
     ("migrate_agent.py", "Agent Module (LLM chat and chart surfaces)"),
     ("migrate_agent_voice.py", "Agent Voice Surface Settings"),
     ("migrate_agent_voice_phrase_removal.py", "Agent Voice Approval Phrase Removal"),
@@ -126,6 +127,8 @@ REQUIRED_MIGRATIONS = frozenset(
     {
         "migrate_strategy_module.py",
         "migrate_strategy_universe_tab.py",
+        # Without its columns every read of a strategy row fails.
+        "migrate_strategy_pending_entry.py",
         # Without its table the /alerts page and the settings it saves fail.
         "migrate_alert_channels.py",
         # Without its table every password reset is refused.

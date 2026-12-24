@@ -113,6 +113,12 @@ def _start_scheduler() -> None:
     scheduler.start()
     scheduler.sync_all_jobs()
 
+    from services.strategy_module import pending_entry
+
+    # After the sync, so the orphan sweep there never sees an entry job whose
+    # strategy it has not listed yet.
+    pending_entry.restore_all()
+
 
 def stop_strategy_module() -> None:
     """Stop the background pieces. For shutdown and for tests."""

@@ -122,7 +122,14 @@ RUN_MODES = ("live", "sandbox")
 #: the day's login. order_dispatch.UNBOUND_BROKERS is the same set.
 UNBOUND_RUN_BROKERS = ("", "live")
 
-STRATEGY_STATUSES = ("stopped", "running", "paused", "errored")
+#: ``waiting`` is a batch strategy started before its entry time: it has no run
+#: yet, holds nothing and has sent nothing, and enters when the entry time
+#: arrives (``services/strategy_module/pending_entry.py``).
+STRATEGY_STATUSES = ("stopped", "running", "paused", "errored", "waiting")
+
+#: Statuses in which a strategy must not be edited, deleted or have its live
+#: setting changed: it is trading, or it is about to.
+ACTIVE_STRATEGY_STATUSES = ("running", "waiting")
 TRIGGER_SOURCES = ("manual", "webhook", "scheduler")
 
 STOP_REASONS = (
@@ -322,6 +329,15 @@ class SmStrategy(Base):
     daily_loss_limit_inr = Column(Numeric(18, 2), nullable=True)
 
     status = Column(String(20), nullable=False, default="stopped", index=True)
+
+    # Set only while ``status`` is "waiting": when the entry is due (naive UTC,
+    # like every timestamp here), the mode it will run in and what started it.
+    # Kept on the strategy rather than on a run because nothing has been
+    # resolved or sent yet, and every reader of open runs assumes a run holds
+    # legs; a waiting strategy is invisible to all of them by construction.
+    pending_entry_at = Column(DateTime, nullable=True)
+    pending_mode = Column(String(10), nullable=True)
+    pending_trigger = Column(String(20), nullable=True)
 
     # Deliberately a plain Integer, not a ForeignKey. sm_strategy and
     # sm_strategy_run reference each other, and SQLite cannot ALTER TABLE to
@@ -547,10 +563,35 @@ class SmStrategyEvent(Base):
 # ---------------------------------------------------------------------------
 
 
+#: Columns added to sm_strategy after its first release, with their DDL type.
+#: create_all builds a new table with them; an existing table gets them here and
+#: from upgrade/migrate_strategy_pending_entry.py.
+_ADDED_STRATEGY_COLUMNS = (
+    ("pending_entry_at", "DATETIME"),
+    ("pending_mode", "VARCHAR(10)"),
+    ("pending_trigger", "VARCHAR(20)"),
+)
+
+
+def _add_missing_strategy_columns() -> None:
+    """Add the columns an existing sm_strategy table predates. Idempotent."""
+    from sqlalchemy import inspect, text
+
+    existing = {column["name"] for column in inspect(engine).get_columns("sm_strategy")}
+    missing = [(name, ddl) for name, ddl in _ADDED_STRATEGY_COLUMNS if name not in existing]
+    if not missing:
+        return
+    with engine.begin() as connection:
+        for name, ddl in missing:
+            connection.execute(text(f"ALTER TABLE sm_strategy ADD COLUMN {name} {ddl}"))
+    logger.info("Strategy Module DB: added %s to sm_strategy", ", ".join(n for n, _ in missing))
+
+
 def init_db() -> None:
     """Create the strategy-module tables if they do not exist."""
     logger.debug("Initializing Strategy Module DB")
     Base.metadata.create_all(bind=engine)
+    _add_missing_strategy_columns()
 
 
 # ---------------------------------------------------------------------------
@@ -633,6 +674,8 @@ def strategy_to_dict(row: SmStrategy, *, include_legs: bool = True) -> dict:
         "daily_loss_limit_inr": _num(row.daily_loss_limit_inr),
         "status": row.status,
         "current_run_id": row.current_run_id,
+        "pending_entry_at": _iso(row.pending_entry_at),
+        "pending_mode": row.pending_mode,
         "created_at": _iso(row.created_at),
         "updated_at": _iso(row.updated_at),
     }
@@ -842,7 +885,7 @@ def count_live_running_strategies(user_id: str) -> int:
     places its orders through that session.
     """
     try:
-        return (
+        running = (
             db_session.query(SmStrategy)
             .join(SmStrategyRun, SmStrategyRun.id == SmStrategy.current_run_id)
             .filter(
@@ -852,6 +895,18 @@ def count_live_running_strategies(user_id: str) -> int:
             )
             .count()
         )
+        # A Live entry that is due later today is automation too: switching
+        # broker under it would send its entries to a broker nobody chose.
+        waiting = (
+            db_session.query(SmStrategy)
+            .filter(
+                SmStrategy.user_id == user_id,
+                SmStrategy.status == "waiting",
+                SmStrategy.pending_mode == "live",
+            )
+            .count()
+        )
+        return running + waiting
     except OperationalError as exc:
         # No strategy table yet: nothing can be running.
         if "no such table" in str(exc).lower():
@@ -965,6 +1020,8 @@ def update_strategy(
         row = get_strategy(strategy_id, user_id)
         if not row:
             return None, "Strategy not found"
+        if row.status == "waiting":
+            return None, "Cancel the waiting entry before editing the strategy"
         if row.status == "running":
             return None, "Stop the strategy before editing it"
 
@@ -1013,6 +1070,8 @@ def delete_strategy(strategy_id: int, user_id: str) -> tuple[bool, str | None]:
         row = get_strategy(strategy_id, user_id)
         if not row:
             return False, "Strategy not found"
+        if row.status == "waiting":
+            return False, "Cancel the waiting entry before deleting the strategy"
         if row.status == "running":
             return False, "Stop the strategy before deleting it"
 
@@ -1069,7 +1128,7 @@ def set_strategy_status(strategy_id: int, status: str, run_id: int | None = None
         return False
 
 
-def claim_strategy_for_run(strategy_id: int) -> bool:
+def claim_strategy_for_run(strategy_id: int, from_status: str = "stopped") -> bool:
     """Move a strategy from stopped to running, and say whether this call did it.
 
     This is the idempotency guard for starting a run, and it is a single
@@ -1084,13 +1143,25 @@ def claim_strategy_for_run(strategy_id: int) -> bool:
     statement, which SQLite does serialise. The loser sees rowcount 0 and backs
     off.
 
+    ``from_status`` is "waiting" when a waiting strategy's entry time has
+    arrived: the same single statement then also refuses an entry whose wait
+    was cancelled a moment earlier, because the cancel moved it to stopped.
+
     Returns True when this call is the one that started it.
     """
     try:
         updated = (
             db_session.query(SmStrategy)
-            .filter(SmStrategy.id == strategy_id, SmStrategy.status == "stopped")
-            .update({"status": "running"}, synchronize_session=False)
+            .filter(SmStrategy.id == strategy_id, SmStrategy.status == from_status)
+            .update(
+                {
+                    "status": "running",
+                    "pending_entry_at": None,
+                    "pending_mode": None,
+                    "pending_trigger": None,
+                },
+                synchronize_session=False,
+            )
         )
         db_session.commit()
         return bool(updated)
@@ -1104,7 +1175,14 @@ def release_strategy(strategy_id: int) -> bool:
     """Return a strategy to stopped and clear its current run."""
     try:
         db_session.query(SmStrategy).filter(SmStrategy.id == strategy_id).update(
-            {"status": "stopped", "current_run_id": None}, synchronize_session=False
+            {
+                "status": "stopped",
+                "current_run_id": None,
+                "pending_entry_at": None,
+                "pending_mode": None,
+                "pending_trigger": None,
+            },
+            synchronize_session=False,
         )
         db_session.commit()
         return True
@@ -1112,6 +1190,82 @@ def release_strategy(strategy_id: int) -> bool:
         db_session.rollback()
         logger.exception("Could not release strategy %s", strategy_id)
         return False
+
+
+def claim_strategy_for_waiting(
+    strategy_id: int, due_at: datetime, mode: str, trigger_source: str
+) -> bool:
+    """Move a stopped strategy to waiting for its entry time, and say whether this call did it.
+
+    One conditional UPDATE, for the same reason as :func:`claim_strategy_for_run`:
+    the UI, the scheduler and a webhook can reach the same strategy at once, and
+    only one of them may own what happens next.
+    """
+    try:
+        updated = (
+            db_session.query(SmStrategy)
+            .filter(SmStrategy.id == strategy_id, SmStrategy.status == "stopped")
+            .update(
+                {
+                    "status": "waiting",
+                    "current_run_id": None,
+                    "pending_entry_at": due_at,
+                    "pending_mode": mode,
+                    "pending_trigger": trigger_source,
+                },
+                synchronize_session=False,
+            )
+        )
+        db_session.commit()
+        return bool(updated)
+    except Exception:
+        db_session.rollback()
+        logger.exception("Could not move strategy %s to waiting", strategy_id)
+        return False
+
+
+def end_waiting(strategy_id: int) -> bool:
+    """Move a waiting strategy back to stopped, and say whether this call did it.
+
+    The cancel, the skip of a missed entry and the release after a failed entry
+    all go through here. Conditional on the strategy still waiting, so a cancel
+    that loses to the entry claiming it (waiting to running) changes nothing and
+    reports False: the strategy is running by then, and stopping it is the
+    ordinary stop.
+    """
+    try:
+        updated = (
+            db_session.query(SmStrategy)
+            .filter(SmStrategy.id == strategy_id, SmStrategy.status == "waiting")
+            .update(
+                {
+                    "status": "stopped",
+                    "pending_entry_at": None,
+                    "pending_mode": None,
+                    "pending_trigger": None,
+                },
+                synchronize_session=False,
+            )
+        )
+        db_session.commit()
+        return bool(updated)
+    except Exception:
+        db_session.rollback()
+        logger.exception("Could not end the wait of strategy %s", strategy_id)
+        return False
+
+
+def list_waiting_strategy_ids() -> list[int]:
+    """Every strategy waiting for its entry time, for the boot-time restore."""
+    try:
+        return [
+            row[0]
+            for row in db_session.query(SmStrategy.id).filter(SmStrategy.status == "waiting").all()
+        ]
+    except OperationalError as exc:
+        if "no such table" in str(exc).lower():
+            return []
+        raise
 
 
 def rotate_webhook_token(strategy_id: int, user_id: str) -> tuple[str | None, str | None]:
@@ -1141,6 +1295,8 @@ def set_live_enabled(strategy_id: int, user_id: str, enabled: bool) -> tuple[boo
         row = get_strategy(strategy_id, user_id)
         if not row:
             return False, "Strategy not found"
+        if row.status == "waiting":
+            return False, "Cancel the waiting entry before changing the strategy's mode"
         if row.status == "running":
             return False, "Stop the strategy before changing its mode"
         row.live_enabled = bool(enabled)

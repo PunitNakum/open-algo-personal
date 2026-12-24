@@ -32,7 +32,7 @@ Feature: Strategy module and risk management
     Then a single conditional update claims it
     And only one set of entry orders reaches the broker
 
-  # Source: test/test_strategy_module_engine.py:143
+  # Source: test/test_strategy_module_engine.py:144
   Scenario: Every batch leg resolves before anything is claimed
     Given one configured leg cannot resolve to a listed contract
     When the batch strategy starts
@@ -54,7 +54,7 @@ Feature: Strategy module and risk management
     Then subsequent live exits still reach the broker
     And a sandbox run still uses the sandbox book and execution pipe
 
-  # Source: services/strategy_module/engine.py:611, test/test_strategy_module_engine.py:318, test/test_strategy_module_scheduler.py:732
+  # Source: services/strategy_module/engine.py:678, test/test_strategy_module_engine.py:319, test/test_strategy_module_scheduler.py:736
   Scenario: Durable intent and acknowledgement surround every broker call
     Given the engine is about to place an entry or exit
     When it dispatches the order
@@ -78,7 +78,7 @@ Feature: Strategy module and risk management
     Then only the superseded position_ref is reduced
     And the replacement remains open and evaluated for risk
 
-  # Source: test/test_strategy_module_engine.py:717
+  # Source: test/test_strategy_module_engine.py:762
   Scenario: One exact owner cannot be sent two covering exits
     Given an open position owner
     When two risk rules fire before the first exit returns
@@ -241,7 +241,7 @@ Feature: Strategy module and risk management
     Then real zero remains zero
     And every unusable quantity, price and P&L value renders unavailable
 
-  # Source: frontend/src/pages/strategy/Detail.test.tsx:1088, frontend/src/pages/strategy/strategy_module.test.ts:133
+  # Source: frontend/src/pages/strategy/Detail.test.tsx:1085, frontend/src/pages/strategy/strategy_module.test.ts:138
   Scenario: Broker order and trade truth keeps local reconciliation context
     Given broker rows and recorded strategy orders can match, differ or be ambiguous
     When the page reconciles them by broker order id
@@ -249,7 +249,7 @@ Feature: Strategy module and risk management
     And multiple trade fills aggregate quantity and weighted price before comparison
     And local-only, ambiguous, mismatch and rejection context remain visible
 
-  # Source: frontend/src/pages/strategy/Detail.test.tsx:790, frontend/src/pages/strategy/Detail.test.tsx:878, frontend/src/pages/strategy/strategy_module.test.ts:412, test/test_strategy_module_views.py:441
+  # Source: frontend/src/pages/strategy/Detail.test.tsx:787, frontend/src/pages/strategy/Detail.test.tsx:875, frontend/src/pages/strategy/strategy_module.test.ts:417, test/test_strategy_module_views.py:441
   Scenario: Position fallback preserves exposure without inventing valuation
     Given local audit has explicit positive fills in working or terminal statuses
     When the broker positionbook is unavailable
@@ -265,3 +265,37 @@ Feature: Strategy module and risk management
     When its intent event is written before the stop and broker results
     Then close_all_manual proves the request or attempt
     And only confirmed-flat run_stopped proves the broker position is gone
+
+  # Source: test/test_strategy_module_pending_entry.py:226
+  Scenario: A strategy started before its entry time waits and resolves nothing
+    Given a batch strategy whose entry time is 10:00 IST
+    When it is started at 09:00 IST, by the scheduler or by Start with Wait
+    Then it waits with no run, no resolved strike and no broker order
+    And the entry job resolves and enters at 10:00 IST in the recorded mode
+
+  # Source: test/test_strategy_module_pending_entry.py:352
+  Scenario: A missed entry time skips the day rather than entering late
+    Given a scheduled start or an entry job that runs more than a minute after the entry time
+    When it decides what to do
+    Then no run is opened and no order is sent
+    And entry_skipped records why
+
+  # Source: test/test_strategy_module_pending_entry.py:466
+  Scenario: A cancelled wait cannot be entered
+    Given a strategy waiting for its entry time
+    When the trader cancels it at the instant the entry job claims it
+    Then exactly one conditional update wins
+    And a cancel that wins leaves nothing entered
+
+  # Source: test/test_strategy_module_pending_entry.py:412
+  Scenario: A webhook while waiting enters at once
+    Given a strategy waiting for its entry time
+    When a webhook start arrives
+    Then it enters immediately and the wait ends
+
+  # Source: test/test_strategy_module_pending_entry.py:492
+  Scenario: A restart keeps every wait
+    Given strategies waiting when OpenAlgo restarts
+    When the scheduler starts
+    Then each wait's entry job is reinstalled
+    And a wait whose time passed meanwhile is skipped as missed

@@ -275,6 +275,52 @@ REFUSALS = [
     ),
     ("a strike named on an ATM leg", {"legs": [leg(strike=24500)]}, "strike"),
     (
+        "a premium leg with no premium",
+        {"legs": [leg(strike_mode="premium_gte", atm_offset=None)]},
+        "premium",
+    ),
+    (
+        "a premium of zero",
+        {"legs": [leg(strike_mode="premium_lte", atm_offset=None, premium=0)]},
+        "premium",
+    ),
+    (
+        "a negative premium",
+        {"legs": [leg(strike_mode="premium_closest", atm_offset=None, premium=-5)]},
+        "premium",
+    ),
+    (
+        "a premium with extra zeros",
+        {"legs": [leg(strike_mode="premium_gte", atm_offset=None, premium=1_000_000)]},
+        "premium",
+    ),
+    (
+        "a premium named alongside an ATM offset",
+        {"legs": [leg(strike_mode="premium_gte", premium=100)]},
+        "atm_offset",
+    ),
+    (
+        "a strike named on a premium leg",
+        {"legs": [leg(strike_mode="premium_gte", atm_offset=None, premium=100, strike=24500)]},
+        "strike",
+    ),
+    ("a premium named on an ATM leg", {"legs": [leg(premium=100)]}, "premium"),
+    (
+        "a premium on a futures leg",
+        {
+            "legs": [
+                leg(
+                    segment="futures",
+                    option_type=None,
+                    strike_mode=None,
+                    atm_offset=None,
+                    premium=100,
+                )
+            ]
+        },
+        "premium",
+    ),
+    (
         "an option_type on a futures leg",
         {"legs": [leg(segment="futures", strike_mode=None, atm_offset=None)]},
         "option_type",
@@ -494,6 +540,33 @@ class TestStrikesAreNeverRounded:
         body = create(client, legs=[leg(strike_mode="strike", atm_offset=None, strike=24500)])
 
         assert body["data"]["legs"][0]["strike"] == 24500
+
+
+class TestPremiumStrikeModes:
+    """A leg may choose its strike by the option's price instead of its distance."""
+
+    @pytest.mark.parametrize("mode", ["premium_closest", "premium_gte", "premium_lte"])
+    def test_each_premium_mode_round_trips_with_its_premium(self, client, mode):
+        body = create(client, legs=[leg(strike_mode=mode, atm_offset=None, premium=102.5)])
+
+        detail = client.get(f"/strategy/api/strategies/{body['data']['id']}").get_json()
+
+        stored = detail["data"]["legs"][0]
+        assert stored["strike_mode"] == mode
+        assert stored["premium"] == 102.5
+        assert stored.get("atm_offset") is None
+        assert stored.get("strike") is None
+
+    def test_a_leg_can_switch_from_premium_back_to_atm(self, client):
+        body = create(client, legs=[leg(strike_mode="premium_gte", atm_offset=None, premium=80)])
+        sid = body["data"]["id"]
+
+        response = client.patch(f"/strategy/api/strategies/{sid}", json={"legs": [leg()]})
+        assert response.status_code == 200, response.get_json()
+
+        stored = client.get(f"/strategy/api/strategies/{sid}").get_json()["data"]["legs"][0]
+        assert stored["strike_mode"] == "atm"
+        assert stored.get("premium") is None
 
 
 class TestNormalization:
@@ -995,3 +1068,121 @@ class TestTheValidatorEntryPoint:
 
         assert error is None
         assert again["legs"] == once["legs"]
+
+
+# ------------------------------------------------------- waiting for entry time
+
+
+class TestWaitingForTheEntryTime:
+    def _start(self, client, sid, monkeypatch, result, **body):
+        from services.strategy_module import engine
+
+        calls = []
+
+        def fake_start(strategy_id, user, mode, **kwargs):
+            calls.append(kwargs)
+            return result
+
+        monkeypatch.setattr(engine, "start_run", fake_start)
+        response = client.post(
+            f"/strategy/api/strategies/{sid}/start", json={"mode": "sandbox", **body}
+        )
+        return response, calls
+
+    def test_entry_defaults_to_now_so_older_callers_keep_their_behaviour(self, client, monkeypatch):
+        from services.strategy_module.engine import StartResult
+
+        sid = create(client)["data"]["id"]
+        response, calls = self._start(client, sid, monkeypatch, StartResult(ok=True, run_id=7))
+
+        assert response.status_code == 200
+        assert calls[0]["entry_policy"] == "now"
+        assert response.get_json()["waiting"] is False
+
+    def test_a_wait_is_reported_with_its_entry_time(self, client, monkeypatch):
+        from services.strategy_module.engine import StartResult
+
+        sid = create(client)["data"]["id"]
+        result = StartResult(ok=True, waiting=True, entry_at=datetime(2026, 12, 23, 3, 50))
+        response, calls = self._start(client, sid, monkeypatch, result, entry="wait")
+
+        assert response.status_code == 200
+        assert calls[0]["entry_policy"] == "wait"
+        data = response.get_json()
+        assert data["waiting"] is True
+        assert data["run_id"] is None
+        assert data["entry_at"] == "2026-12-23T03:50:00+00:00"
+
+    def test_an_unknown_entry_choice_is_refused(self, client, monkeypatch):
+        from services.strategy_module.engine import StartResult
+
+        sid = create(client)["data"]["id"]
+        response, calls = self._start(
+            client, sid, monkeypatch, StartResult(ok=True), entry="schedule"
+        )
+
+        assert response.status_code == 400
+        assert calls == []
+
+    def test_stop_cancels_a_waiting_entry(self, client, monkeypatch):
+        from services.strategy_module import scheduler
+
+        monkeypatch.setattr(scheduler, "remove_entry_job", lambda strategy_id: True)
+        sid = create(client)["data"]["id"]
+        assert store.claim_strategy_for_waiting(
+            sid, datetime(2026, 12, 23, 3, 50), "sandbox", "manual"
+        )
+
+        response = client.post(f"/strategy/api/strategies/{sid}/stop")
+
+        assert response.status_code == 200
+        assert response.get_json()["cancelled_entry"] is True
+        store.db_session.remove()
+        assert store.get_strategy(sid, USER).status == "stopped"
+
+    def test_a_waiting_strategy_reports_its_entry_and_filters_by_status(self, client):
+        sid = create(client)["data"]["id"]
+        store.claim_strategy_for_waiting(sid, datetime(2026, 12, 23, 3, 50), "sandbox", "manual")
+
+        body = client.get(f"/strategy/api/strategies/{sid}").get_json()["data"]
+        listed = client.get("/strategy/api/strategies?status=waiting")
+
+        assert body["status"] == "waiting"
+        assert body["pending_entry_at"].startswith("2026-12-23T03:50")
+        assert body["pending_mode"] == "sandbox"
+        assert listed.status_code == 200
+
+    def test_a_scheduled_start_after_the_entry_time_is_refused(self, client):
+        response = client.post(
+            "/strategy/api/strategies",
+            json=payload(
+                entry_time="09:20",
+                scheduler={
+                    "enabled": True,
+                    "days": ["MON"],
+                    "start_time": "09:30",
+                    "auto_stop_time": "15:10",
+                    "default_mode": "sandbox",
+                },
+            ),
+        )
+
+        assert response.status_code == 400
+        assert "before its entry time" in response.get_json()["message"]
+
+    def test_a_scheduled_start_at_the_entry_time_is_accepted(self, client):
+        response = client.post(
+            "/strategy/api/strategies",
+            json=payload(
+                entry_time="09:20",
+                scheduler={
+                    "enabled": True,
+                    "days": ["MON"],
+                    "start_time": "09:20",
+                    "auto_stop_time": "15:10",
+                    "default_mode": "sandbox",
+                },
+            ),
+        )
+
+        assert response.status_code == 201, response.get_json()

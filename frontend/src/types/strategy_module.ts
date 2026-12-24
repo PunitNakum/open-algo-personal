@@ -21,7 +21,7 @@ import { MISSING } from '@/lib/classes'
 export type StrategyKind = 'batch' | 'signal'
 export type StrategyDirection = 'both' | 'long_only' | 'short_only'
 export type StrategyType = 'intraday' | 'positional'
-export type StrategyStatus = 'stopped' | 'running' | 'paused' | 'errored'
+export type StrategyStatus = 'stopped' | 'running' | 'paused' | 'errored' | 'waiting'
 export type RunMode = 'live' | 'sandbox'
 export type TriggerSource = 'manual' | 'webhook' | 'scheduler'
 
@@ -31,7 +31,31 @@ export type PriceType = 'MARKET' | 'LIMIT' | 'SL' | 'SL-M'
 export type Segment = 'options' | 'futures' | 'cash'
 export type LegPosition = 'B' | 'S'
 export type OptionType = 'CE' | 'PE'
-export type StrikeMode = 'atm' | 'strike'
+export type StrikeMode = 'atm' | 'strike' | 'premium_closest' | 'premium_gte' | 'premium_lte'
+
+/** The strike modes that choose a strike by the option's own price. */
+export const PREMIUM_STRIKE_MODES: StrikeMode[] = ['premium_closest', 'premium_gte', 'premium_lte']
+
+export function isPremiumMode(mode: StrikeMode | null | undefined): boolean {
+  return mode != null && PREMIUM_STRIKE_MODES.includes(mode)
+}
+
+/** Every strike mode with its label, in the order the leg editor offers them. */
+export const STRIKE_MODE_OPTIONS: { value: StrikeMode; label: string }[] = [
+  { value: 'atm', label: 'ATM-relative' },
+  { value: 'strike', label: 'Direct strike' },
+  { value: 'premium_closest', label: 'Closest premium' },
+  { value: 'premium_gte', label: 'Premium >=' },
+  { value: 'premium_lte', label: 'Premium <=' },
+]
+
+/** How a premium leg reads on the strategy page: "Premium >= 100". */
+export function premiumRuleText(mode: StrikeMode, premium: number | null | undefined): string {
+  const figure = premium != null ? String(premium) : '?'
+  if (mode === 'premium_gte') return `Premium >= ${figure}`
+  if (mode === 'premium_lte') return `Premium <= ${figure}`
+  return `Premium ~ ${figure}`
+}
 
 /**
  * Which signals a leg accepts, on a signal-mode strategy.
@@ -117,6 +141,7 @@ export interface TrailConfig {
  * The optional fields are conditionally *forbidden*, not merely optional: the
  * validator rejects `option_type` on a futures leg, `expiry` on a cash leg,
  * `strike` while `strike_mode` is `atm`, and `atm_offset` while it is `strike`.
+ * A premium mode carries `premium` and neither of the other two.
  * `legToPayload` below is the one place that pruning happens.
  */
 export interface Leg {
@@ -131,6 +156,8 @@ export interface Leg {
   strike_mode?: StrikeMode | null
   atm_offset?: string | null
   strike?: number | null
+  /** The option price a premium strike mode chooses its strike by. */
+  premium?: number | null
 
   // --- Signal-mode fields. A signal leg names its own instrument and its own
   // absolute quantity; it is a different shape, not a superset. ---
@@ -203,6 +230,10 @@ export interface StrategySummary {
   daily_loss_limit_inr: number | null
   status: StrategyStatus
   current_run_id: number | null
+  /** While status is 'waiting': when the strategy enters (ISO, UTC). */
+  pending_entry_at?: string | null
+  /** While status is 'waiting': the mode it enters in. */
+  pending_mode?: RunMode | null
   created_at: string
   updated_at: string
   /** Present on list rows; never use a checkpoint after this run has ended. */
@@ -885,6 +916,7 @@ export function freshBatchLeg(id: number, tab: UniverseTab): Leg {
     strike_mode: 'atm',
     atm_offset: 'ATM',
     strike: null,
+    premium: null,
     expiry: expiriesFor(tab, 'options')[0],
     sl_pts: null,
     target_pts: null,
@@ -969,6 +1001,7 @@ export function convertLegKind(leg: Leg, kind: StrategyKind, tab: UniverseTab): 
     strike_mode: isOption ? 'atm' : null,
     atm_offset: isOption ? (leg.atm_offset ?? 'ATM') : null,
     strike: null,
+    premium: null,
     expiry: segment === 'cash' ? null : (leg.expiry ?? expiriesFor(tab, segment)[0] ?? 'monthly'),
     ...risk,
   }
@@ -1006,7 +1039,8 @@ export function legToPayload(leg: Leg, kind: StrategyKind = 'batch'): Leg {
       clean.option_type = leg.option_type ?? 'CE'
       clean.strike_mode = leg.strike_mode ?? 'atm'
       if (clean.strike_mode === 'atm') clean.atm_offset = leg.atm_offset ?? 'ATM'
-      else clean.strike = leg.strike ?? null
+      else if (clean.strike_mode === 'strike') clean.strike = leg.strike ?? null
+      else clean.premium = leg.premium ?? null
     }
   }
 
@@ -1262,4 +1296,54 @@ export function pnlToneClass(value: number | null | undefined): string {
   if (value > 0) return 'text-profit'
   if (value < 0) return 'text-loss'
   return ''
+}
+
+/** The current wall-clock time in IST as minutes since midnight. */
+function istMinutesNow(now: Date): number {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(now)
+  const hour = Number(parts.find((p) => p.type === 'hour')?.value ?? 0)
+  const minute = Number(parts.find((p) => p.type === 'minute')?.value ?? 0)
+  return hour * 60 + minute
+}
+
+/**
+ * Whether a Start can wait for the strategy's entry time today.
+ *
+ * Mirrors the server's rule (services/strategy_module/pending_entry.py): a
+ * batch strategy with an entry time waits for it when started before it; once
+ * the time has passed there is nothing to wait for. The server decides; this
+ * only chooses what the Start dialog offers.
+ */
+export function entryWaitOption(
+  strategy: Pick<StrategySummary, 'entry_time' | 'strategy_kind'>,
+  now: Date = new Date()
+): { canWait: boolean; passed: boolean; entryTime: string | null } {
+  const entry = strategy.entry_time
+  if (strategy.strategy_kind === 'signal' || !entry) {
+    return { canWait: false, passed: false, entryTime: null }
+  }
+  const [h, m] = entry.split(':').map(Number)
+  if (!Number.isFinite(h) || !Number.isFinite(m)) {
+    return { canWait: false, passed: false, entryTime: null }
+  }
+  const passed = istMinutesNow(now) >= h * 60 + m
+  return { canWait: !passed, passed, entryTime: entry.slice(0, 5) }
+}
+
+/** An ISO timestamp as the IST clock time a trader reads, e.g. "10:00". */
+export function formatIstClock(iso: string | null | undefined): string {
+  if (!iso) return EM_DASH
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return EM_DASH
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(date)
 }

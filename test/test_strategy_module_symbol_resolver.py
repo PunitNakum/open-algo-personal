@@ -98,6 +98,8 @@ class FakeMarket:
         self.expiry_calls: list[tuple[str, str, str]] = []
         self.strike_calls: list[tuple[str, str, str, str]] = []
         self.quote_calls: list[tuple[str, str]] = []
+        self.multiquote_calls: list[list[tuple[str, str]]] = []
+        self.multiquote_down = False
         self.lookups: list[tuple[str, str]] = []
 
     def list_contract(self, symbol, exchange, lotsize=UNSET, tick_size=0.05):
@@ -160,6 +162,19 @@ class FakeMarket:
             return False, {"status": "error", "message": f"No quote for {symbol}"}, 404
         return True, {"status": "success", "data": {"ltp": price}}, 200
 
+    def get_multiquotes(self, symbols, api_key=None, **kwargs):
+        self.multiquote_calls.append([(s["symbol"], s["exchange"]) for s in symbols])
+        if self.multiquote_down:
+            return False, {"status": "error", "message": "The broker is not answering"}, 500
+        results = []
+        for item in symbols:
+            price = self.prices.get((item["symbol"], item["exchange"]))
+            if price is None:
+                results.append({**item, "error": "No quote data available"})
+            else:
+                results.append({**item, "data": {"ltp": price}})
+        return True, {"status": "success", "results": results}, 200
+
 
 @pytest.fixture
 def market(monkeypatch):
@@ -175,6 +190,7 @@ def market(monkeypatch):
     )
     monkeypatch.setattr(option_symbol_service, "upcoming_futures", fake.upcoming_futures)
     monkeypatch.setattr(quotes_service, "get_quotes", fake.get_quotes)
+    monkeypatch.setattr(quotes_service, "get_multiquotes", fake.get_multiquotes)
     return fake
 
 
@@ -642,3 +658,204 @@ class TestResultShape:
         leg = resolve_leg(["options"], "NIFTY", "NSE_INDEX")
         assert not leg.ok
         assert leg.code == "invalid_leg"
+
+
+#: Call premiums on the weekly NIFTY chain: dearest in the money, falling as
+#: the strike rises. ATM is 23600.
+NIFTY_CE_PREMIUMS = {
+    23400.0: 250.0,
+    23450.0: 210.0,
+    23500.0: 170.0,
+    23550.0: 135.0,
+    23600.0: 100.0,
+    23650.0: 72.0,
+    23700.0: 50.0,
+    23750.0: 33.0,
+}
+
+#: Put premiums on the same chain: the mirror image, rising with the strike.
+NIFTY_PE_PREMIUMS = {
+    23400.0: 30.0,
+    23450.0: 44.0,
+    23500.0: 61.0,
+    23550.0: 82.0,
+    23600.0: 108.0,
+    23650.0: 140.0,
+    23700.0: 178.0,
+    23750.0: 220.0,
+}
+
+
+@pytest.fixture
+def chain(market):
+    """The weekly chain priced, both sides."""
+    for strike, price in NIFTY_CE_PREMIUMS.items():
+        market.prices[(f"NIFTY03JAN30{int(strike)}CE", "NFO")] = price
+    for strike, price in NIFTY_PE_PREMIUMS.items():
+        market.prices[(f"NIFTY03JAN30{int(strike)}PE", "NFO")] = price
+    return market
+
+
+def premium_leg(mode, premium, **overrides):
+    return option_leg(strike_mode=mode, premium=premium, **overrides)
+
+
+class TestPremiumStrikes:
+    """A strike chosen by the option's own price, not by its distance from ATM.
+
+    The wrong strike here is a real position at a different premium from the
+    one configured, so each rule is pinned on both sides of the chain, at the
+    exact boundary, on a tie, and where the answer is not there to be found.
+    """
+
+    @pytest.mark.parametrize(
+        ("premium", "expected"),
+        [(100, 23600.0), (101, 23550.0), (60, 23650.0), (33, 23750.0)],
+    )
+    def test_gte_takes_the_cheapest_strike_at_or_above(self, chain, premium, expected):
+        leg = resolve_leg(premium_leg("premium_gte", premium), "NIFTY", "NSE_INDEX")
+        assert leg.ok, leg.error
+        assert leg.strike == expected
+        assert leg.detail["premium"] >= premium
+
+    @pytest.mark.parametrize(
+        ("premium", "expected"),
+        [(100, 23600.0), (99, 23650.0), (250, 23400.0), (49.95, 23750.0)],
+    )
+    def test_lte_takes_the_dearest_strike_at_or_below(self, chain, premium, expected):
+        leg = resolve_leg(premium_leg("premium_lte", premium), "NIFTY", "NSE_INDEX")
+        assert leg.ok, leg.error
+        assert leg.strike == expected
+        assert leg.detail["premium"] <= premium
+
+    @pytest.mark.parametrize(("premium", "expected"), [(60, 23700.0), (120, 23550.0)])
+    def test_closest_takes_the_nearest_premium_from_either_side(self, chain, premium, expected):
+        leg = resolve_leg(premium_leg("premium_closest", premium), "NIFTY", "NSE_INDEX")
+        assert leg.ok, leg.error
+        assert leg.strike == expected
+
+    def test_a_tie_goes_to_the_strike_nearer_the_money(self, chain):
+        # 61 is 11 from both 72 (23650) and 50 (23700).
+        leg = resolve_leg(premium_leg("premium_closest", 61), "NIFTY", "NSE_INDEX")
+        assert leg.ok, leg.error
+        assert leg.strike == 23650.0
+
+    def test_a_put_walks_the_other_way(self, chain):
+        """Put premiums rise with the strike, so the same rule picks lower strikes."""
+        gte = resolve_leg(premium_leg("premium_gte", 100, option_type="PE"), "NIFTY", "NSE_INDEX")
+        lte = resolve_leg(premium_leg("premium_lte", 100, option_type="PE"), "NIFTY", "NSE_INDEX")
+        assert (gte.strike, gte.detail["premium"]) == (23600.0, 108.0)
+        assert (lte.strike, lte.detail["premium"]) == (23550.0, 82.0)
+        assert gte.symbol == "NIFTY03JAN3023600PE"
+
+    def test_the_symbol_and_quantity_are_the_chosen_contract(self, chain):
+        leg = resolve_leg(premium_leg("premium_gte", 60, lots=2), "NIFTY", "NSE_INDEX")
+        assert leg.ok, leg.error
+        assert leg.symbol == "NIFTY03JAN3023650CE"
+        assert leg.exchange == "NFO"
+        assert leg.quantity == 2 * 75
+        assert leg.atm_strike == 23600.0
+        assert leg.detail["strike_mode"] == "premium_gte"
+        assert leg.detail["premium_target"] == 60.0
+
+    def test_the_chain_is_priced_in_one_request_on_the_options_exchange(self, chain):
+        resolve_leg(premium_leg("premium_gte", 60), "NIFTY", "NSE_INDEX")
+        assert len(chain.multiquote_calls) == 1
+        requested = chain.multiquote_calls[0]
+        assert {exchange for _symbol, exchange in requested} == {"NFO"}
+        assert len(requested) == len(NIFTY_STRIKES)
+
+    def test_a_supplied_underlying_price_is_still_used(self, chain):
+        """Every leg of a basket is measured against the same underlying tick."""
+        leg = resolve_leg(
+            premium_leg("premium_gte", 60), "NIFTY", "NSE_INDEX", underlying_ltp=23587.5
+        )
+        assert leg.ok, leg.error
+        assert chain.quote_calls == []
+
+    def test_a_strike_with_no_price_is_skipped_not_read_as_free(self, chain):
+        """A broker reports 0 for a contract that has not traded. Read as a
+        price, it would be the closest match to any small premium."""
+        chain.prices[("NIFTY03JAN3023650CE", "NFO")] = 0.0
+        del chain.prices[("NIFTY03JAN3023700CE", "NFO")]
+        leg = resolve_leg(premium_leg("premium_closest", 5), "NIFTY", "NSE_INDEX")
+        assert leg.ok, leg.error
+        assert leg.strike == 23750.0
+        assert leg.detail["strikes_priced"] == len(NIFTY_STRIKES) - 2
+
+    def test_equal_premiums_go_to_the_strike_nearer_the_money(self, chain):
+        chain.prices[("NIFTY03JAN3023700CE", "NFO")] = 72.0
+        leg = resolve_leg(premium_leg("premium_gte", 70), "NIFTY", "NSE_INDEX")
+        assert leg.ok, leg.error
+        assert leg.strike == 23650.0
+        chain.prices[("NIFTY03JAN3023650CE", "NFO")] = 50.0
+        chain.prices[("NIFTY03JAN3023700CE", "NFO")] = 50.0
+        leg = resolve_leg(premium_leg("premium_lte", 55), "NIFTY", "NSE_INDEX")
+        assert leg.ok, leg.error
+        assert leg.strike == 23650.0
+
+    def test_no_strike_at_that_premium_says_what_the_chain_trades_at(self, chain):
+        leg = resolve_leg(premium_leg("premium_gte", 500), "NIFTY", "NSE_INDEX")
+        assert not leg.ok
+        assert leg.code == "premium_not_found"
+        assert "500" in leg.error
+        assert "33" in leg.error and "250" in leg.error
+        assert leg.symbol is None and leg.quantity is None
+
+    def test_a_match_on_the_edge_of_a_cut_window_is_refused(self, chain, monkeypatch):
+        """23700 is the last strike checked, and 23750 past it may match better."""
+        from services.strategy_module import symbol_resolver
+
+        monkeypatch.setattr(symbol_resolver, "PREMIUM_STRIKE_WINDOW", 2)
+        leg = resolve_leg(premium_leg("premium_gte", 40), "NIFTY", "NSE_INDEX")
+        assert not leg.ok
+        assert leg.code == "premium_out_of_range"
+        assert leg.symbol is None
+
+    def test_the_same_match_is_taken_when_the_chain_ends_there(self, chain):
+        leg = resolve_leg(premium_leg("premium_gte", 40), "NIFTY", "NSE_INDEX")
+        assert leg.ok, leg.error
+        assert leg.strike == 23700.0
+
+    def test_a_match_inside_a_cut_window_is_taken(self, chain, monkeypatch):
+        from services.strategy_module import symbol_resolver
+
+        monkeypatch.setattr(symbol_resolver, "PREMIUM_STRIKE_WINDOW", 2)
+        leg = resolve_leg(premium_leg("premium_gte", 60), "NIFTY", "NSE_INDEX")
+        assert leg.ok, leg.error
+        assert leg.strike == 23650.0
+        assert len(chain.multiquote_calls[0]) == 5
+
+    def test_a_chain_that_cannot_be_priced_is_a_refusal(self, chain):
+        chain.multiquote_down = True
+        leg = resolve_leg(premium_leg("premium_gte", 60), "NIFTY", "NSE_INDEX")
+        assert not leg.ok
+        assert leg.code == "quote_failed"
+        assert "not answering" in leg.error
+
+    def test_a_chain_with_no_prices_at_all_is_a_refusal(self, market):
+        leg = resolve_leg(premium_leg("premium_gte", 60), "NIFTY", "NSE_INDEX")
+        assert not leg.ok
+        assert leg.code == "no_premiums"
+
+    @pytest.mark.parametrize("premium", [None, 0, -10, "cheap", float("nan")])
+    def test_an_unusable_premium_is_refused_before_anything_is_quoted(self, chain, premium):
+        leg = resolve_leg(premium_leg("premium_gte", premium), "NIFTY", "NSE_INDEX")
+        assert not leg.ok
+        assert leg.code == "invalid_premium"
+        assert chain.multiquote_calls == []
+
+    def test_camelcase_mode_and_premium_are_understood(self, chain):
+        leg = resolve_leg(
+            {
+                "segment": "options",
+                "optionType": "CE",
+                "expiry": "weekly",
+                "strikeMode": "premium_lte",
+                "premium": 99,
+            },
+            "NIFTY",
+            "NSE_INDEX",
+        )
+        assert leg.ok, leg.error
+        assert leg.strike == 23650.0

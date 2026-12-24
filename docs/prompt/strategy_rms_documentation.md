@@ -226,7 +226,7 @@ is the protocol, the leg shape and the run lifecycle.
 | | batch | signal |
 |---|---|---|
 | Trigger | `start` enters every leg, `stop` exits every leg | one alert moves one leg |
-| Leg shape | segment, position, lots, option type, strike mode, offset, expiry | symbol, exchange, side, qty, segment, expiry |
+| Leg shape | segment, position, lots, option type, strike mode, offset or strike or premium, expiry | symbol, exchange, side, qty, segment, expiry |
 | Options | relative option legs and spreads | an exact option contract may be named, but there is no `options` segment, expiry-rank or strike resolution; spreads stay in batch mode |
 | Quantity | the configured count multiplied by the exact `SymToken` lot size, on every segment including cash. A cash row's lot size is 1, so the count is a share count, but the multiplication is unconditional and nothing asserts the 1 | derivatives accept `qty_mode=lots` (multiplied by the exact `SymToken` lot size) or `qty_mode=units` (absolute quantity on a whole-lot boundary); cash is units only and uses the exact quantity |
 | Run | one per start-to-stop cycle | one per platform session, opened by the first signal |
@@ -317,8 +317,11 @@ get_strategy_unscoped(strategy_id) -> SmStrategy | None      # engine only
 update_strategy(strategy_id, user_id, changes) -> (dict, error)
 delete_strategy(strategy_id, user_id) -> (bool, error)
 set_strategy_status(strategy_id, status, run_id=None) -> bool
-claim_strategy_for_run(strategy_id) -> bool                  # atomic start guard
+claim_strategy_for_run(strategy_id, from_status="stopped") -> bool  # atomic start guard
 release_strategy(strategy_id) -> bool
+claim_strategy_for_waiting(strategy_id, due_at, mode, trigger_source) -> bool
+end_waiting(strategy_id) -> bool                             # waiting -> stopped, CAS
+list_waiting_strategy_ids() -> list[int]
 rotate_webhook_token(strategy_id, user_id) -> (token, error)
 set_live_enabled(strategy_id, user_id, enabled) -> (bool, error)
 set_webhook_locked(strategy_id, user_id, locked) -> (bool, error)
@@ -387,7 +390,8 @@ Two rules:
 
 ```python
 start_run(strategy_id, user_id, mode, trigger_source="manual",
-          webhook_event_id=None) -> StartResult(ok, run_id, error, legs)
+          webhook_event_id=None, entry_policy="now", from_wait_only=False)
+    -> StartResult(ok, run_id, error, legs, waiting, skipped, entry_at)
 stop_run(run_id, user_id, reason="manual") -> dict
 reconcile_pending_stop(run_id) -> dict | None
 close_leg(run_id, leg_id, user_id) -> dict
@@ -726,7 +730,13 @@ sync_strategy_jobs(strategy_id) -> list[str]
 remove_strategy_jobs(strategy_id) -> int
 list_jobs() -> list[dict]
 run_scheduled_start(strategy_id) / run_scheduled_stop(strategy_id)
+schedule_entry(strategy_id, due_at) -> bool   # one-shot strategy:<id>:entry
+remove_entry_job(strategy_id) -> bool
 ```
+
+The start job starts with `entry_policy="schedule"`, so a start before the
+entry time waits for it (see *Waiting for the entry time* above). The entry job
+is the one job installed with `misfire_grace_time=None`.
 
 Four traps present in the platform's other schedulers, avoided here:
 
@@ -752,6 +762,64 @@ off entirely**, on weekdays. That last case is the default intraday
 configuration, started by an alert and squared off by the clock, and it is the
 one the fallback originally could not reach because it sat below the early
 return for a scheduler that is not enabled.
+
+### Waiting for the entry time
+
+A batch strategy started before its `entry_time` waits for it instead of
+entering at once (`services/strategy_module/pending_entry.py`). The scheduler
+can start it at 09:00 for a 10:00 entry, and the strikes are resolved from the
+prices at 10:00, not from the ones at 09:00 before the market opened.
+
+What a start does depends on who asked (`entry_policy`, decided by
+`pending_entry.decide`):
+
+| Who starts it | Before `entry_time` | Within 60 s after | Later |
+|---|---|---|---|
+| Scheduler (`schedule`) | waits | enters | skips today's entry, records `entry_skipped` |
+| Start dialog, Wait (`wait`, the default) | waits | refused: the time has passed | refused |
+| Start dialog, Enter now, REST API, webhook (`now`) | enters | enters | enters |
+
+A strategy with no `entry_time` (positional) always enters at once. The API
+default is `now`, so a caller written before the choice existed keeps its
+behaviour; the webhook and the `/api/v1/strategy/start` route always enter now.
+
+The wait lives on the strategy row: status `waiting`, with `pending_entry_at`
+(naive UTC), `pending_mode` and `pending_trigger`. It never opens a run, so
+recovery, reconciliation, the risk loop and the stop path, which all assume a
+run holds legs, never see it. Nothing is resolved and nothing is placed while
+it waits. When the time arrives, the one-shot job `strategy:<id>:entry` calls
+`pending_entry.fire`, which hands over to `start_run` with `entry_policy="now"`
+and `from_wait_only=True`: the start enters only a strategy still waiting.
+
+Rules that hold the wait together:
+
+- **Every transition out of waiting is a compare-and-set.** The entry
+  (`claim_strategy_for_run(from_status="waiting")`), a cancel (`end_waiting`)
+  and a webhook start race on one conditional UPDATE, so exactly one wins. A
+  cancel that lands after the entry claimed finds the strategy running and is
+  stopped the ordinary way; one that lands before leaves nothing to enter.
+- **A webhook while waiting enters at once** and ends the wait; the entry job
+  is removed, and would find the strategy running if it fired anyway.
+- **Stop cancels a waiting entry**: the session API, the REST API, a webhook
+  `stop` and the scheduled square-off all do, and record `entry_cancelled`.
+- **The entry job has no misfire grace.** APScheduler drops a job that fires
+  later than its grace without calling it, which would leave a strategy showing
+  `waiting` forever. With none, a late job still runs and `fire` decides: more
+  than 60 seconds late is a missed entry, skipped for the day with
+  `entry_skipped`.
+- **A restart reinstalls each wait** (`pending_entry.restore_all`, after
+  `sync_all_jobs` at boot). A wait whose time has passed gets a job that runs at
+  once, and `fire` skips it as missed: one code path decides both.
+- **A market holiday skips the entry** (`is_market_holiday` on the strategy's
+  derivatives exchange), with `entry_skipped`.
+- **A failure before the claim releases the wait** and records `entry_failed`
+  with the start's own reason, for example a leg that would not resolve.
+- **A waiting strategy is active.** It cannot be edited, deleted or switched
+  between Live and Sandbox until the wait is cancelled; a scheduled start skips
+  it; and a Live wait counts as Live automation for the broker-switch refusal.
+- **A scheduled start after the entry time is refused at save**, for batch
+  intraday strategies: it would skip the entry every day while looking
+  scheduled.
 
 ## Public webhook
 
@@ -932,6 +1000,36 @@ engine can report which leg failed and why.
 **Pass `underlying_ltp` when resolving a basket**, or two legs of one spread can
 settle around different ATM strikes because the underlying moved between the two
 quotes. `start_run` already does this.
+
+### Strike modes
+
+An options leg names its strike in one of five ways, and carries exactly one
+value field for it; the validator refuses the other two beside it.
+
+| `strike_mode` | Field | Picks |
+| --- | --- | --- |
+| `atm` | `atm_offset` | ATM, or ITM1 to ITM5 / OTM1 to OTM5 strikes from it |
+| `strike` | `strike` | that exact strike |
+| `premium_gte` | `premium` | the cheapest strike whose premium is at or above the figure |
+| `premium_lte` | `premium` | the dearest strike whose premium is at or below the figure |
+| `premium_closest` | `premium` | the strike whose premium is nearest the figure, either side |
+
+The premium modes price the chain when the run starts: one multiquote of the
+listed strikes of that expiry and option type within `PREMIUM_STRIKE_WINDOW`
+(50) strikes of ATM. Rules the resolver holds to:
+
+- A strike with no last price, or a price of 0, is skipped. A broker reports 0
+  for a contract that has not traded, and read as a price it would be the
+  closest match to any small premium.
+- Two strikes that qualify equally go to the one nearer the money.
+- A match on the outermost priced strike of a window cut short of the chain is
+  refused (`premium_out_of_range`), because the true match may lie past the
+  cut. No strike at the premium is `premium_not_found`, and the message names
+  the range the chain trades in.
+- The engine records the choice on the run as a `leg_strike_selected` event
+  ("Leg 1: premium at or above 100 chose NIFTY...CE at 104.5") before the
+  entry is sent, because the strike a premium rule lands on moves with the
+  market.
 
 ## Startup
 

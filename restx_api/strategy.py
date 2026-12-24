@@ -141,6 +141,18 @@ def _stop_current_run(row, user_id: str, *, event: str | None = None):
     A caller-supplied run id would be a second thing to authorise, and getting
     it wrong would mean stopping a run that is not the live one.
     """
+    if row.status == "waiting":
+        # Waiting for its entry time from the Start dialog or the scheduler:
+        # nothing is held, so a stop cancels the wait.
+        from services.strategy_module import pending_entry
+
+        if pending_entry.cancel(row.id, user_id):
+            return _success(
+                {"run_id": None, "cancelled_entry": True, "stop_pending": False, "exits": []}
+            )
+        store.db_session.expire_all()
+        row = store.get_strategy(row.id, user_id) or row
+
     run_id = row.current_run_id
     if not run_id:
         # A state conflict, not a malformed request: the caller's fix is to

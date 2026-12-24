@@ -194,7 +194,7 @@ TAB_SEGMENTS = {
 
 LEG_POSITIONS = ("B", "S")
 LEG_OPTION_TYPES = ("CE", "PE")
-LEG_STRIKE_MODES = ("atm", "strike")
+LEG_STRIKE_MODES = ("atm", "strike", "premium_closest", "premium_gte", "premium_lte")
 LEG_EXPIRIES = ("weekly", "next_week", "monthly", "next_month", "current", "next")
 
 #: A strike named relative to the money. Fifty steps either side, the same
@@ -228,6 +228,7 @@ LEG_FIELDS = (
     "strike_mode",
     "atm_offset",
     "strike",
+    "premium",
     "expiry",
     "sl_pts",
     "target_pts",
@@ -288,6 +289,11 @@ MAX_LOTS = 50
 # Matched to the signal path's own cash ceiling so the same instrument is not
 # capped differently by which kind of strategy holds it.
 MAX_CASH_QUANTITY = 1_000_000
+
+#: The largest option premium a leg may choose a strike by. Far above any
+#: index or stock option, and a bound so a typo of extra zeros is refused at
+#: save rather than failing every entry with "no strike trades that high".
+MAX_PREMIUM = 100_000
 MAX_NAME_LENGTH = 200
 MAX_UNDERLYING_LENGTH = 50
 MAX_IP_ALLOWLIST = 20
@@ -650,7 +656,7 @@ def _validate_leg(raw: Any, index: int) -> dict:
     # Fields that only mean something for an options leg. Accepting them on a
     # futures leg and then ignoring them is how a strategy ends up looking
     # correct in the editor and trading something else.
-    options_only = ("option_type", "strike_mode", "atm_offset", "strike")
+    options_only = ("option_type", "strike_mode", "atm_offset", "strike", "premium")
     if segment == "options":
         clean["option_type"] = _choice(
             _required(leg, "option_type", label), LEG_OPTION_TYPES, f"{label}.option_type"
@@ -659,26 +665,39 @@ def _validate_leg(raw: Any, index: int) -> dict:
             leg.get("strike_mode") or "atm", LEG_STRIKE_MODES, f"{label}.strike_mode"
         )
         clean["strike_mode"] = strike_mode
-        if strike_mode == "atm":
-            if leg.get("strike") is not None:
+        # Each mode carries exactly one value field. The other two are refused
+        # rather than dropped, so a leg cannot look like one thing in the
+        # editor and resolve as another.
+        value_field = (
+            "atm_offset"
+            if strike_mode == "atm"
+            else "strike"
+            if strike_mode == "strike"
+            else "premium"
+        )
+        for other in ("atm_offset", "strike", "premium"):
+            if other != value_field and leg.get(other) is not None:
                 raise ValidationError(
-                    f"{label}.strike is only used when strike_mode is 'strike'. "
-                    f"Set strike_mode to 'strike', or remove the strike."
+                    f"{label}.{other} is not used when strike_mode is '{strike_mode}'. "
+                    f"Remove it, or change strike_mode."
                 )
+        if strike_mode == "atm":
             clean["atm_offset"] = _choice(
                 leg.get("atm_offset") or "ATM", ATM_OFFSETS, f"{label}.atm_offset"
             )
-        else:
-            if leg.get("atm_offset") is not None:
-                raise ValidationError(
-                    f"{label}.atm_offset is only used when strike_mode is 'atm'. "
-                    f"Set strike_mode to 'atm', or remove the offset."
-                )
+        elif strike_mode == "strike":
             # Kept exactly as sent. Strikes are fractional on plenty of
             # contracts (VEDL 292.5), and rounding one names a contract that is
             # not listed.
             clean["strike"] = _number(
                 _required(leg, "strike", label), f"{label}.strike", greater_than=0
+            )
+        else:
+            clean["premium"] = _number(
+                _required(leg, "premium", label),
+                f"{label}.premium",
+                greater_than=0,
+                maximum=MAX_PREMIUM,
             )
     else:
         for field in options_only:
@@ -928,12 +947,35 @@ def _validate_strategy_config(payload: Any) -> dict:
     config["exit_time"] = _hhmm(exit_raw, "exit_time") if exit_raw is not None else None
     if config["entry_time"] and config["exit_time"] and config["entry_time"] >= config["exit_time"]:
         raise ValidationError("entry_time must be earlier than exit_time")
+    _reject_scheduler_start_after_entry(config)
 
     _reject_contradictory_sides(config)
     _reject_segments_outside_tab(config)
     _reject_cash_on_a_derivative_venue(config)
     _reject_uncoverable_short_cash(config)
     return config
+
+
+def _reject_scheduler_start_after_entry(config: dict[str, Any]) -> None:
+    """Refuse a scheduled start that comes after the entry time.
+
+    A scheduled start before the entry time waits for it, and one after it
+    skips the day's entry (``pending_entry``). A start time later than the
+    entry time would therefore never enter, every day, while looking scheduled.
+    """
+    if config.get("strategy_kind") != "batch":
+        return
+    scheduler = config.get("scheduler")
+    entry = config.get("entry_time")
+    if not isinstance(scheduler, dict) or not scheduler.get("enabled") or entry is None:
+        return
+    start = scheduler.get("start_time")
+    if start and start > entry.strftime("%H:%M"):
+        raise ValidationError(
+            f"scheduler.start_time ({start}) is after entry_time ({entry.strftime('%H:%M')}). "
+            "The scheduler must start the strategy at or before its entry time, or the "
+            "entry is skipped every day."
+        )
 
 
 #: Underlying exchanges whose instruments belong to the commodity tab.
@@ -1534,16 +1576,45 @@ def start_strategy(sid):
     if mode not in store.RUN_MODES:
         return _error(f"mode must be one of: {', '.join(sorted(store.RUN_MODES))}", 400)
 
+    # "wait" waits for the strategy's entry time; "now" enters at once. Absent
+    # means "now", so a caller written before the choice existed keeps the
+    # behaviour it was written against.
+    entry = body.get("entry", "now")
+    if entry not in ("now", "wait"):
+        return _error("entry must be one of: now, wait", 400)
+
     from services.strategy_module import engine
 
-    result = engine.start_run(sid, username, mode, trigger_source="manual")
+    result = engine.start_run(sid, username, mode, trigger_source="manual", entry_policy=entry)
     if not result.ok:
         # A refusal here is a conflict or a bad configuration, not a server
         # fault; 409 lets the UI tell the two apart from a 400.
         code = 409 if "already running" in (result.error or "") else 400
         return _error(result.error or "Could not start the strategy", code)
 
-    return _ok({"run_id": result.run_id, "mode": mode, "legs": result.legs})
+    entry_at = _iso_utc(result.entry_at)
+    if result.waiting:
+        return _ok(
+            {"run_id": None, "mode": mode, "waiting": True, "entry_at": entry_at, "legs": []}
+        )
+    return _ok(
+        {
+            "run_id": result.run_id,
+            "mode": mode,
+            "waiting": False,
+            "entry_at": entry_at,
+            "legs": result.legs,
+        }
+    )
+
+
+def _iso_utc(value) -> str | None:
+    """A naive-UTC datetime as an ISO string with its offset, or None."""
+    if value is None:
+        return None
+    from datetime import UTC
+
+    return value.replace(tzinfo=UTC).isoformat()
 
 
 @strategy_module_bp.route("/api/strategies/<int:sid>/stop", methods=["POST"])
@@ -1571,6 +1642,21 @@ def _stop_run_for(sid: int, reason: str, event: str | None = None):
     username, row, error = _resolve(sid)
     if error:
         return error
+
+    if row.status == "waiting":
+        # Nothing has been placed, so stopping a waiting strategy is cancelling
+        # its entry. If the entry claimed it a moment ago, it is running now
+        # and is stopped the ordinary way below.
+        from services.strategy_module import pending_entry
+
+        if pending_entry.cancel(sid, username):
+            return _ok(
+                {"run_id": None, "cancelled_entry": True, "stop_pending": False, "exits": []}
+            )
+        store.db_session.expire_all()
+        row = store.get_strategy(sid, username)
+        if row is None:
+            return _error(NOT_FOUND, 404)
 
     run_id = row.current_run_id
     if not run_id:

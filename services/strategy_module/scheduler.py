@@ -49,6 +49,7 @@ from __future__ import annotations
 
 import re
 import threading
+from datetime import UTC, datetime
 from datetime import time as dt_time
 from typing import Any
 
@@ -56,6 +57,7 @@ import pytz
 from apscheduler.jobstores.base import JobLookupError
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
+from apscheduler.triggers.date import DateTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 
 from database import strategy_module_db as store
@@ -197,6 +199,11 @@ def start_job_id(strategy_id: int) -> str:
 
 def stop_job_id(strategy_id: int) -> str:
     return f"{JOB_PREFIX}{strategy_id}:stop"
+
+
+def entry_job_id(strategy_id: int) -> str:
+    """The one-shot job that enters a strategy waiting for its entry time."""
+    return f"{JOB_PREFIX}{strategy_id}:entry"
 
 
 def _strategy_id_from_job_id(job_id: str) -> int | None:
@@ -478,10 +485,52 @@ def remove_strategy_jobs(strategy_id: int) -> int:
         return 0
 
     removed = 0
-    for job_id in (start_job_id(strategy_id), stop_job_id(strategy_id)):
+    for job_id in (start_job_id(strategy_id), stop_job_id(strategy_id), entry_job_id(strategy_id)):
         if _remove_job(scheduler, job_id):
             removed += 1
     return removed
+
+
+def schedule_entry(strategy_id: int, due_at: datetime) -> bool:
+    """Install the one-shot entry job for a waiting strategy. False if it could not be.
+
+    ``due_at`` is naive UTC, as the database stores it. The job has no misfire
+    grace on purpose: APScheduler drops a job that fires later than its grace
+    without calling it, and a waiting strategy whose job is dropped would show
+    "waiting" forever. With none, a late job still runs, and
+    ``pending_entry.fire`` decides whether it is late enough to skip.
+    """
+    scheduler = _require_scheduler()
+    if scheduler is None:
+        return False
+    run_at = due_at.replace(tzinfo=UTC).astimezone(IST)
+    try:
+        from services.strategy_module import pending_entry
+
+        scheduler.add_job(
+            func=pending_entry.fire,
+            trigger=DateTrigger(run_date=run_at, timezone=IST),
+            args=[strategy_id],
+            id=entry_job_id(strategy_id),
+            name=f"Strategy {strategy_id} entry at {run_at.strftime('%H:%M')} IST",
+            replace_existing=True,
+            misfire_grace_time=None,
+        )
+        logger.info(
+            "Scheduled entry of strategy %s at %s IST", strategy_id, run_at.strftime("%H:%M:%S")
+        )
+        return True
+    except Exception:
+        logger.exception("Could not schedule the entry of strategy %s", strategy_id)
+        return False
+
+
+def remove_entry_job(strategy_id: int) -> bool:
+    """Remove a strategy's entry job. True if one was there."""
+    scheduler = _scheduler
+    if scheduler is None:
+        return False
+    return _remove_job(scheduler, entry_job_id(strategy_id))
 
 
 def list_jobs() -> list[dict[str, Any]]:
@@ -539,8 +588,10 @@ def run_scheduled_start(strategy_id: int) -> None:
         # Idempotent by design. The UI, an inbound webhook and this job can all
         # target the same strategy, and a webhook that already started it is the
         # normal case, not a conflict.
-        if row.status == "running":
-            logger.info("Scheduled start skipped: strategy %s is already running", strategy_id)
+        if row.status in store.ACTIVE_STRATEGY_STATUSES:
+            logger.info(
+                "Scheduled start skipped: strategy %s is already %s", strategy_id, row.status
+            )
             return
 
         mode = config.get("default_mode") or "sandbox"
@@ -570,8 +621,16 @@ def run_scheduled_start(strategy_id: int) -> None:
 
         from services.strategy_module import engine
 
-        result = engine.start_run(strategy_id, row.user_id, mode, trigger_source="scheduler")
-        if getattr(result, "ok", False):
+        # "schedule": a start before the entry time waits for it, one within a
+        # minute of it enters, and one any later skips today's entry.
+        result = engine.start_run(
+            strategy_id, row.user_id, mode, trigger_source="scheduler", entry_policy="schedule"
+        )
+        if getattr(result, "waiting", False):
+            logger.info("Scheduled start of strategy %s waits for its entry time", strategy_id)
+        elif getattr(result, "skipped", False):
+            logger.info("Scheduled start of strategy %s skipped today's entry", strategy_id)
+        elif getattr(result, "ok", False):
             logger.info(
                 "Scheduled start of strategy %s opened run %s in %s mode",
                 strategy_id,
@@ -604,6 +663,21 @@ def run_scheduled_stop(strategy_id: int) -> None:
         if row is None:
             logger.warning("Scheduled stop skipped: strategy %s no longer exists", strategy_id)
             return
+
+        if row.status == "waiting":
+            # The exit time came before the entry did (a late entry time, or a
+            # wait that outlived its day). Nothing is held, so cancelling the
+            # wait is the whole of the square-off.
+            from services.strategy_module import pending_entry
+
+            if pending_entry.cancel(strategy_id, str(row.user_id)):
+                logger.info(
+                    "Scheduled stop cancelled the waiting entry of strategy %s", strategy_id
+                )
+                return
+            row = store.get_strategy_unscoped(strategy_id)
+            if row is None:
+                return
 
         if row.status != "running" or not row.current_run_id:
             logger.info("Scheduled stop skipped: strategy %s is not running", strategy_id)

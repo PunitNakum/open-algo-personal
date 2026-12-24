@@ -7,6 +7,7 @@ what it refuses, and what it leaves behind when something fails partway.
 Several cases pin defects from the module this was ported from, and say so.
 """
 
+import dataclasses
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -492,6 +493,50 @@ def test_a_started_run_records_its_orders_and_live_state(api_key):
     live = state.get_run_state(result.run_id)
     assert live["legs"]["1"]["status"] == "open"
     assert live["legs"]["1"]["position"] == "S"
+
+
+def test_a_strike_chosen_by_premium_is_recorded_on_the_run(api_key):
+    """The strike a premium rule lands on moves with the market, so the run
+    says which one it was and at what price, before the order goes out."""
+    sid = _make(
+        _config(
+            legs=[
+                {
+                    "id": 1,
+                    "segment": "options",
+                    "expiry": "weekly",
+                    "lots": 1,
+                    "position": "S",
+                    "option_type": "CE",
+                    "strike_mode": "premium_gte",
+                    "premium": 100,
+                }
+            ]
+        )
+    )
+    picked = dataclasses.replace(
+        _resolved(symbol="NIFTY28MAY2624150CE"),
+        strike=24150.0,
+        detail={"strike_mode": "premium_gte", "premium_target": 100.0, "premium": 104.5},
+    )
+
+    result = _start(sid, resolved=[picked])
+
+    assert result.ok is True
+    selected = [e for e in store.list_events(sid) if e["kind"] == "leg_strike_selected"]
+    assert len(selected) == 1
+    assert selected[0]["message"] == (
+        "Leg 1: premium at or above 100 chose NIFTY28MAY2624150CE at 104.5"
+    )
+    assert selected[0]["severity"] == "info"
+
+
+def test_an_atm_leg_records_no_premium_event(api_key):
+    sid = _make()
+
+    _start(sid)
+
+    assert not [e for e in store.list_events(sid) if e["kind"] == "leg_strike_selected"]
 
 
 # ---------------------------------------------------------------------------

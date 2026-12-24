@@ -408,7 +408,9 @@ def test_the_start_job_starts_the_run_with_the_scheduler_as_the_trigger_source()
     with patch.object(engine, "start_run", return_value=StartResult(ok=True, run_id=7)) as run:
         sched.run_scheduled_start(sid)
 
-    run.assert_called_once_with(sid, USER, "sandbox", trigger_source="scheduler")
+    run.assert_called_once_with(
+        sid, USER, "sandbox", trigger_source="scheduler", entry_policy="schedule"
+    )
 
 
 def test_the_start_job_is_a_no_op_when_the_strategy_is_already_running():
@@ -456,7 +458,9 @@ def test_a_live_start_goes_ahead_once_live_is_enabled():
     with patch.object(engine, "start_run", return_value=StartResult(ok=True, run_id=9)) as run:
         sched.run_scheduled_start(sid)
 
-    run.assert_called_once_with(sid, USER, "live", trigger_source="scheduler")
+    run.assert_called_once_with(
+        sid, USER, "live", trigger_source="scheduler", entry_policy="schedule"
+    )
 
 
 def test_the_start_job_survives_a_strategy_that_has_been_deleted():

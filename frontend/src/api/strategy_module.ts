@@ -139,9 +139,17 @@ export async function deleteStrategy(id: number): Promise<void> {
   await webClient.delete(`${BASE}/strategies/${id}`)
 }
 
+/** What a Start does before the entry time: wait for it, or enter at once. */
+export type EntryChoice = 'wait' | 'now'
+
 export interface StartedRun {
-  run_id: number
+  /** Null while the strategy waits for its entry time. */
+  run_id: number | null
   mode: RunMode
+  /** True when the strategy now waits for its entry time; nothing was placed. */
+  waiting?: boolean
+  /** The entry time waited for (ISO, UTC), when the strategy has one. */
+  entry_at?: string | null
   /** False means a broker order may exist but its durable acknowledgement is pending repair. */
   acknowledged?: boolean
   /** Per-leg outcome, so a caller can say which leg failed and why. */
@@ -156,13 +164,27 @@ export interface StartedRun {
   }>
 }
 
-export async function startRun(id: number, mode: RunMode): Promise<StartedRun> {
-  const response = await webClient.post<StartedRun>(`${BASE}/strategies/${id}/start`, { mode })
+/**
+ * Start a strategy. `entry: 'wait'` waits for the strategy's entry time when
+ * started before it; `'now'` (the default) enters at once.
+ */
+export async function startRun(
+  id: number,
+  mode: RunMode,
+  entry: EntryChoice = 'now'
+): Promise<StartedRun> {
+  const response = await webClient.post<StartedRun>(`${BASE}/strategies/${id}/start`, {
+    mode,
+    entry,
+  })
   return response.data
 }
 
 export interface ExitOutcome {
-  run_id: number
+  /** Null when the stop cancelled a waiting entry. */
+  run_id: number | null
+  /** True when the strategy was waiting for its entry time and the wait was cancelled. */
+  cancelled_entry?: boolean
   exits: Array<Record<string, unknown>>
   /** True while accepted exit orders still own exposure. */
   stop_pending: boolean
