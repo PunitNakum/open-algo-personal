@@ -196,7 +196,16 @@ export interface SchedulerConfig {
   start_time: string | null
   auto_stop_time: string | null
   default_mode: RunMode
+  /**
+   * Days to expiry the schedule starts on (0 is expiry day), counted in
+   * trading days to the underlying's nearest expiry. Empty or absent (a
+   * strategy saved before this existed) means every scheduled day.
+   */
+  dte?: number[]
 }
+
+/** The DTE days a schedule can name, as the server accepts them. */
+export const SCHEDULER_DTE_CHOICES = [0, 1, 2, 3, 4] as const
 
 /** The durable P&L authority for a strategy whose latest run has ended. */
 export interface FinalizedRunSummary {

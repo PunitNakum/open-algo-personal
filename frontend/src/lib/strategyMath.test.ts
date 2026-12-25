@@ -6,6 +6,7 @@ import {
   isLegExecutable,
   legPnlAt,
   lognormalPriceBand,
+  netCredit,
   nearestLegDays,
   normCdf,
   type OptionType,
@@ -15,6 +16,7 @@ import {
   type Side,
   type StrategyLeg,
   totalPnlAt,
+  totalPremium,
   type ValuationClock,
 } from './strategyMath'
 
@@ -825,5 +827,16 @@ describe('payoff geometry and structural risk', () => {
     expect(payoff.samples.at(-1)?.underlying).toBeGreaterThanOrEqual(
       payoff.breakevens.at(-1) ?? Infinity
     )
+  })
+})
+
+describe('premium of the open position', () => {
+  it('leaves a squared-off leg out of the net credit and the premium', () => {
+    const held = optionLeg('held', 'SELL', 'CE', 25_450, 85.75)
+    const bought = optionLeg('bought', 'BUY', 'CE', 26_600, 2)
+    const closed = { ...optionLeg('closed', 'SELL', 'PE', 25_300, 70), exitPrice: 118.45 }
+
+    expect(netCredit([held, bought, closed])).toBeCloseTo(83.75, 10)
+    expect(totalPremium([held, bought, closed])).toBeCloseTo(87.75, 10)
   })
 })

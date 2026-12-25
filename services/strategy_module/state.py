@@ -666,6 +666,64 @@ def add_leg(
         return leg_state
 
 
+#: Legs added to an open run by hand are numbered from here, clear of every
+#: configured leg id (a strategy has at most a few dozen).
+ADDED_LEG_ID_START = 1001
+
+
+def install_added_leg(run_id: int, leg: dict) -> dict[str, Any] | None:
+    """Install a leg added to an open run by hand, and return it with its id.
+
+    The id is picked and the stop flag checked in the same hold as the
+    install, so two adds never share an id and none lands on a run that has
+    begun to stop. The leg starts with its entry pending, which keeps the run
+    managed until that entry resolves. None when the run has no state here or
+    is stopping.
+    """
+    lock = _lock_for(run_id, create=False)
+    if lock is None:
+        return None
+    with lock:
+        run = _run_state.get(run_id)
+        if run is None or run.get("stopping"):
+            return None
+        taken = [int(key) for key in run["legs"] if str(key).isdigit()]
+        leg_id = max([ADDED_LEG_ID_START - 1, *taken]) + 1
+        installed = dict(leg, leg_id=leg_id)
+        run["legs"][str(leg_id)] = _new_leg_state(installed)
+        return installed
+
+
+def discard_added_leg(run_id: int, leg_id: Any, position_ref: str | None) -> bool:
+    """Remove a hand-added leg whose entry was never recorded or sent.
+
+    Only the exact incarnation, and only while nothing has been sent for it,
+    so a delayed discard can never drop a leg the broker may hold.
+    """
+    lock = _lock_for(run_id, create=False)
+    if lock is None:
+        return False
+    with lock:
+        run = _run_state.get(run_id)
+        leg = run["legs"].get(str(leg_id)) if run else None
+        if leg is None or leg.get("position_ref") != position_ref:
+            return False
+        if leg.get("entry_order_id") is not None or leg.get("entry_status") != "pending":
+            return False
+        del run["legs"][str(leg_id)]
+        return True
+
+
+def is_stopping(run_id: int) -> bool:
+    """Whether a stop has been requested for this run (or it has no state here)."""
+    lock = _lock_for(run_id, create=False)
+    if lock is None:
+        return True
+    with lock:
+        run = _run_state.get(run_id)
+        return run is None or bool(run.get("stopping"))
+
+
 def finish_signal_entry(
     run_id: int,
     leg_id: Any,

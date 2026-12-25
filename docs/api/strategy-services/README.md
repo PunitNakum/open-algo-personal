@@ -228,7 +228,7 @@ Only. Neither a strategy nor a leg carries a price, so a `LIMIT`, `SL` or `SL-M`
 
 Lifecycle: `strategy_created`, `strategy_updated`, `webhook_token_rotated`, `live_enabled`, `live_disabled`, `webhook_locked`, `webhook_unlocked`, `run_started`, `run_paused`, `run_resumed`, `run_stop_requested`, `run_stopped`, `run_stop_failed`, `flip_outgoing_exit_rejected`, `close_all_manual`
 
-Entry and exit: `leg_entry_placed`, `leg_entry_filled`, `leg_entry_rejected`, `leg_exit_placed`, `leg_exit_filled`, `leg_exit_rejected`, `leg_close_manual`, `leg_expiry_fallback`, `order_ack_unrecorded`
+Entry and exit: `leg_entry_placed`, `leg_entry_filled`, `leg_entry_rejected`, `leg_exit_placed`, `leg_exit_filled`, `leg_exit_rejected`, `leg_close_manual`, `leg_added`, `leg_expiry_fallback`, `order_ack_unrecorded`
 
 Per-leg risk: `leg_sl_hit`, `leg_target_hit`, `leg_trail_armed`, `leg_trail_advanced`
 
@@ -236,7 +236,7 @@ Strategy risk: `overall_sl_hit`, `overall_target_hit`, `lock_profit_armed`, `loc
 
 Tick source: `tick_source_switched_to_polling`, `tick_source_switched_to_ws`, `tick_source_stale`
 
-Operational: `recovery_succeeded`, `recovery_failed`
+Operational: `scheduled_start_skipped`, `recovery_succeeded`, `recovery_failed`
 
 ### Webhook results
 

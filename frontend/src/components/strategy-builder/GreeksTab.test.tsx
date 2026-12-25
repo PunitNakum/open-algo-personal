@@ -192,3 +192,31 @@ describe('a deep in-the-money leg in the last minutes before expiry', () => {
     expect(screen.getByTestId('net-delta')).toHaveTextContent('150.00')
   })
 })
+
+describe('positional Greeks of a squared-off leg', () => {
+  it('counts only the legs still held', () => {
+    const held = optionLeg({ id: 'held', side: 'SELL', lots: 1, lotSize: 65 })
+    const closed = optionLeg({
+      id: 'closed',
+      side: 'SELL',
+      lots: 1,
+      lotSize: 65,
+      exitPrice: 118.45,
+    })
+    const greeks = (legId: string): LegGreeks => ({
+      legId,
+      iv: 10,
+      delta: 0.5,
+      gamma: 0.001,
+      theta: -10,
+      vega: 5,
+    })
+
+    const total = aggregatePositionGreeks([held, closed], {
+      held: greeks('held'),
+      closed: greeks('closed'),
+    })
+
+    expect(total).toEqual({ delta: -32.5, gamma: -0.065, theta: 650, vega: -325 })
+  })
+})

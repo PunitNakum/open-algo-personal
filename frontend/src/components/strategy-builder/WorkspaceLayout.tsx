@@ -6,6 +6,15 @@ import { RULE } from './tags'
 
 type LeftPanel = 'positions' | 'library' | 'add'
 
+/** What the left column shows: the option chain, the position book, or Library and Add a Position. */
+export type LeftTab = 'chain' | 'book' | 'library'
+
+const LEFT_TABS: Array<{ value: LeftTab; label: string }> = [
+  { value: 'chain', label: 'Option Chain' },
+  { value: 'book', label: 'Positions' },
+  { value: 'library', label: 'Library' },
+]
+
 interface WorkspaceLayoutProps {
   /** The Strategy Library. */
   library: ReactNode
@@ -21,6 +30,13 @@ interface WorkspaceLayoutProps {
   emptyCanvas: ReactNode
   /** Leg count for the switch's Positions label. */
   legCount: number
+  /** The option chain to add legs from; with positionBook, gives the left column its tabs. */
+  optionChain?: ReactNode
+  /** Every leg as a position, open and squared off. */
+  positionBook?: ReactNode
+  /** The left column's tab, when it has tabs. */
+  leftTab?: LeftTab
+  onLeftTabChange?: (tab: LeftTab) => void
 }
 
 const SWITCH_ITEMS: Array<{ value: LeftPanel; label: string }> = [
@@ -62,6 +78,10 @@ export function WorkspaceLayout({
   positions,
   emptyCanvas,
   legCount,
+  optionChain,
+  positionBook,
+  leftTab = 'library',
+  onLeftTabChange,
 }: WorkspaceLayoutProps) {
   const [chosen, setChosen] = useState<LeftPanel>('positions')
   const twoColumns = useMediaQuery(LG_UP_QUERY)
@@ -69,6 +89,8 @@ export function WorkspaceLayout({
   const hasLegs = positions !== null
   // Positions does not exist before the first leg, so the switch opens on the Library then.
   const panel: LeftPanel = !hasLegs && chosen === 'positions' ? 'library' : chosen
+  const tabbed = optionChain !== undefined && positionBook !== undefined
+  const shownTab: LeftTab = tabbed ? leftTab : 'library'
 
   // Library over Add a Position. From 1024 the column scrolls as a whole once
   // the window is too short for both, so the template list keeps four rows.
@@ -84,22 +106,63 @@ export function WorkspaceLayout({
         hasLegs && 'max-lg:border-t'
       )}
     >
-      <section
-        aria-label="Strategy Library"
-        className="flex min-w-0 flex-col lg:min-h-72 lg:flex-1 lg:max-xl:group-data-[panel=add]/ws:hidden"
-      >
-        {library}
-      </section>
-      <section
-        aria-label="Add a Position"
-        className={cn(
-          'min-w-0 shrink-0 border-t',
-          RULE,
-          'lg:max-xl:border-t-0 lg:max-xl:group-data-[panel=library]/ws:hidden'
-        )}
-      >
-        {addPosition}
-      </section>
+      {tabbed && (
+        <div className={cn('flex h-10 shrink-0 items-stretch border-b px-2', RULE)}>
+          {LEFT_TABS.map((tab) => (
+            <button
+              key={tab.value}
+              type="button"
+              aria-pressed={shownTab === tab.value}
+              onClick={() => onLeftTabChange?.(tab.value)}
+              className={cn(
+                'relative inline-flex items-center rounded-md px-2.5 text-sm font-medium whitespace-nowrap text-text-2 transition-colors outline-none hover:text-foreground',
+                'after:pointer-events-none after:absolute after:inset-x-0 after:-bottom-px after:h-0.5',
+                'focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-ring',
+                shownTab === tab.value && 'text-foreground after:bg-brand'
+              )}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {tabbed && (
+        <section
+          aria-label="Option Chain"
+          className={shownTab === 'chain' ? 'flex min-w-0 flex-col lg:min-h-0 lg:flex-1' : 'hidden'}
+        >
+          {optionChain}
+        </section>
+      )}
+      {tabbed && (
+        <section
+          aria-label="Positions book"
+          className={
+            shownTab === 'book' ? 'min-w-0 lg:min-h-0 lg:flex-1 lg:overflow-y-auto' : 'hidden'
+          }
+        >
+          {positionBook}
+        </section>
+      )}
+      {/* Library and Add a Position stay mounted on the other tabs, so a half-built leg is kept. */}
+      <div className={shownTab === 'library' ? 'contents' : 'hidden'}>
+        <section
+          aria-label="Strategy Library"
+          className="flex min-w-0 flex-col lg:min-h-72 lg:flex-1 lg:max-xl:group-data-[panel=add]/ws:hidden"
+        >
+          {library}
+        </section>
+        <section
+          aria-label="Add a Position"
+          className={cn(
+            'min-w-0 shrink-0 border-t',
+            RULE,
+            'lg:max-xl:border-t-0 lg:max-xl:group-data-[panel=library]/ws:hidden'
+          )}
+        >
+          {addPosition}
+        </section>
+      </div>
     </div>
   )
 

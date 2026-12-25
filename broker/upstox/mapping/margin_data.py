@@ -1,6 +1,8 @@
 # Mapping OpenAlgo API Request https://openalgo.in/docs
 # Mapping Upstox Margin API https://upstox.com/developer/api-documentation/margin
 
+import math
+
 from broker.upstox.mapping.transform_data import map_product_type
 from database.token_db import get_token
 from utils.logging import get_logger
@@ -114,12 +116,22 @@ def parse_margin_response(response_data):
         # Extract margin data from Upstox response
         data = response_data.get("data", {})
 
-        # Extract top-level margin values
-        required_margin = data.get("required_margin", 0)
-        final_margin = data.get("final_margin", 0)
-
-        # Calculate margin benefit (difference between required and final margin)
-        margin_benefit = required_margin - final_margin
+        # Upstox sends two totals: `required_margin` adds up each leg's margin
+        # on its own, and `final_margin` is what the basket needs after the
+        # hedge benefit. A bought hedge lowers only `final_margin`, so that is
+        # the requirement; reporting `required_margin` showed a hedged short
+        # straddle needing as much as a naked one.
+        final_margin = data.get("final_margin")
+        if (
+            isinstance(final_margin, bool)
+            or not isinstance(final_margin, int | float)
+            or not math.isfinite(final_margin)
+        ):
+            logger.error("Upstox margin response has no usable final_margin: %s", data)
+            return {
+                "status": "error",
+                "message": "Upstox did not return the basket's margin. Try again in a moment.",
+            }
 
         # Extract margin breakdown (array of margins per instrument)
         margins = data.get("margins", [])
@@ -136,7 +148,7 @@ def parse_margin_response(response_data):
         return {
             "status": "success",
             "data": {
-                "total_margin_required": required_margin,
+                "total_margin_required": final_margin,
                 "span_margin": total_span,
                 "exposure_margin": total_exposure,
             },

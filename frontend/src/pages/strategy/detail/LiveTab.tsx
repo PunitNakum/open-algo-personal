@@ -193,6 +193,24 @@ function LegPhoneRow({
   )
 }
 
+/**
+ * A leg added by hand to the open run, shaped as a configured leg so it gets
+ * the same row and Close leg. It is not in the strategy's configuration, so
+ * its identity comes from the engine's state, else from its entry order.
+ */
+function addedLeg(id: number, legLive: LegState | undefined, entry: Order | undefined): Leg {
+  const symbol = legLive?.symbol ?? entry?.symbol ?? null
+  return {
+    id,
+    segment: symbol?.endsWith('FUT') ? 'futures' : 'options',
+    position: legLive?.position ?? (entry ? (entry.action === 'BUY' ? 'B' : 'S') : null),
+    symbol,
+    exchange: legLive?.exchange ?? entry?.exchange ?? null,
+    sl_pts: legLive?.sl_pts ?? null,
+    target_pts: legLive?.target_pts ?? null,
+  }
+}
+
 export function LiveTab({
   strategy,
   orders,
@@ -253,7 +271,26 @@ export function LiveTab({
   const pnlTrough = showLast ? lastRun.pnl_trough : (checkpoint?.pnl_trough ?? null)
   const formatCurrentPnl = showLast ? formatPnl : formatLivePnl
 
-  const legRows = strategy.legs.map((leg) => {
+  // Legs added by hand exist only in the open run: in the engine's state and
+  // in the run's entry orders, never in the configuration. A signal run names
+  // its legs from its signals, so only a batch run is searched.
+  const configuredIds = new Set(strategy.legs.map((leg) => leg.id))
+  const addedIds = new Set<number>()
+  if (strategy.strategy_kind !== 'signal') {
+    if (isRunning) {
+      for (const leg of live.legs) {
+        if (!configuredIds.has(Number(leg.leg_id))) addedIds.add(Number(leg.leg_id))
+      }
+    }
+    for (const legId of entryByLeg.keys()) {
+      if (!configuredIds.has(legId)) addedIds.add(legId)
+    }
+  }
+  const addedLegs = [...addedIds]
+    .sort((a, b) => a - b)
+    .map((id) => addedLeg(id, liveByLegId.get(id), entryByLeg.get(id)))
+
+  const legRows = [...strategy.legs, ...addedLegs].map((leg) => {
     const legLive = isRunning ? liveByLegId.get(leg.id) : undefined
     const entry = entryByLeg.get(leg.id)
     const exit = exitByLeg.get(leg.id)

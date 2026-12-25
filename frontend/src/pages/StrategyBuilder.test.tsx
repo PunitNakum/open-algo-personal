@@ -2,9 +2,11 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { StrategyAnalysis } from '@/api/strategy_module'
 import type { PortfolioEntry } from '@/api/strategy-portfolio'
 import { useBrokerStore } from '@/stores/brokerStore'
 import type { OptionChainResponse, OptionData } from '@/types/option-chain'
+import { showToast } from '@/utils/toast'
 import StrategyBuilder from './StrategyBuilder'
 
 const mocks = vi.hoisted(() => ({
@@ -20,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   getOptionChain: vi.fn(),
   getFutures: vi.fn(),
   getPortfolioEntry: vi.fn(),
+  getStrategyAnalysis: vi.fn(),
   getUnderlyings: vi.fn(),
   strategyChartProps: [] as Array<Record<string, unknown>>,
   multiStrikeOIProps: [] as Array<Record<string, unknown>>,
@@ -51,6 +54,10 @@ vi.mock('@/api/strategy-portfolio', () => ({
     create: vi.fn(),
     update: vi.fn(),
   },
+}))
+
+vi.mock('@/api/strategy_module', () => ({
+  getStrategyAnalysis: mocks.getStrategyAnalysis,
 }))
 
 vi.mock('@/stores/authStore', () => ({
@@ -179,6 +186,46 @@ function savedRelianceStrategy(): PortfolioEntry {
         iv: 12,
         active: true,
         symbol: 'RELIANCE18AUG262500CE',
+      },
+    ],
+  }
+}
+
+function relianceStrategyRun(): StrategyAnalysis {
+  return {
+    strategy_id: 5,
+    strategy_name: 'Reliance STBT',
+    underlying: 'RELIANCE',
+    exchange: 'NFO',
+    expiry: '18AUG26',
+    run: { id: 9, mode: 'live', started_at: '2026-08-10T04:00:00+00:00', stopped_at: null },
+    legs: [
+      {
+        id: 'RELIANCE18AUG262500CE:SELL:open',
+        segment: 'OPTION',
+        side: 'SELL',
+        lots: 1,
+        lotSize: 75,
+        expiry: '18AUG26',
+        strike: 2_500,
+        optionType: 'CE',
+        price: 125,
+        active: true,
+        symbol: 'RELIANCE18AUG262500CE',
+      },
+      {
+        id: 'RELIANCE18AUG262500PE:SELL:closed',
+        segment: 'OPTION',
+        side: 'SELL',
+        lots: 1,
+        lotSize: 75,
+        expiry: '18AUG26',
+        strike: 2_500,
+        optionType: 'PE',
+        price: 100,
+        exitPrice: 140,
+        active: true,
+        symbol: 'RELIANCE18AUG262500PE',
       },
     ],
   }
@@ -562,7 +609,9 @@ describe('StrategyBuilder live request orchestration', () => {
     expect(screen.getAllByText('₹125.00').length).toBeGreaterThan(0)
     expect(screen.queryByText('₹225.00')).not.toBeInTheDocument()
 
-    await user.click(await screen.findByRole('tab', { name: 'Greeks' }, { timeout: ASYNC_READY_TIMEOUT }))
+    await user.click(
+      await screen.findByRole('tab', { name: 'Greeks' }, { timeout: ASYNC_READY_TIMEOUT })
+    )
     const rows = await screen.findAllByRole('row')
     const row = rows.find((item) => item.textContent?.includes('24600CE'))
     expect(row).toBeDefined()
@@ -926,7 +975,9 @@ describe('StrategyBuilder live request orchestration', () => {
 
     expect(screen.getAllByText('₹125.00').length).toBeGreaterThan(0)
 
-    await user.click(await screen.findByRole('tab', { name: 'Greeks' }, { timeout: ASYNC_READY_TIMEOUT }))
+    await user.click(
+      await screen.findByRole('tab', { name: 'Greeks' }, { timeout: ASYNC_READY_TIMEOUT })
+    )
     const greekRows = await screen.findAllByRole('row')
     const positionRow = greekRows.find((row) => row.textContent?.includes('13AUG26 24600CE'))
     expect(positionRow).toBeDefined()
@@ -1008,7 +1059,9 @@ describe('StrategyBuilder live request orchestration', () => {
     expect(screen.getAllByText('18AUG26').length).toBeGreaterThan(0)
     expect(screen.getAllByText('₹225.00').length).toBeGreaterThan(0)
 
-    await user.click(await screen.findByRole('tab', { name: 'Greeks' }, { timeout: ASYNC_READY_TIMEOUT }))
+    await user.click(
+      await screen.findByRole('tab', { name: 'Greeks' }, { timeout: ASYNC_READY_TIMEOUT })
+    )
     const greekRows = await screen.findAllByRole('row')
     const farGreekRow = greekRows.find((row) => row.textContent?.includes('18AUG26 24600CE'))
     expect(farGreekRow).toBeDefined()
@@ -1061,7 +1114,9 @@ describe('StrategyBuilder live request orchestration', () => {
         { withGreeks: true }
       )
 
-      await user.click(await screen.findByRole('tab', { name: 'Greeks' }, { timeout: ASYNC_READY_TIMEOUT }))
+      await user.click(
+        await screen.findByRole('tab', { name: 'Greeks' }, { timeout: ASYNC_READY_TIMEOUT })
+      )
       let rows = await screen.findAllByRole('row')
       let farRow = rows.find((row) => row.textContent?.includes('18AUG26 24600CE'))
       const nearRow = rows.find((row) => row.textContent?.includes('13AUG26 24600CE'))
@@ -1168,7 +1223,9 @@ describe('StrategyBuilder live request orchestration', () => {
         expect(screen.getAllByRole('button', { name: 'Remove position' })).toHaveLength(2)
       )
 
-      await user.click(await screen.findByRole('tab', { name: 'Greeks' }, { timeout: ASYNC_READY_TIMEOUT }))
+      await user.click(
+        await screen.findByRole('tab', { name: 'Greeks' }, { timeout: ASYNC_READY_TIMEOUT })
+      )
       let rows = await screen.findAllByRole('row')
       let farRow = rows.find((row) => row.textContent?.includes('18AUG26 24600CE'))
       const initialGreeks = within(farRow as HTMLElement)
@@ -1325,7 +1382,9 @@ describe('StrategyBuilder live request orchestration', () => {
       fireEvent.click(await screen.findByRole('option', { name: 'PE' }))
       await user.click(within(dialog).getByRole('button', { name: 'Modify' }))
 
-      await user.click(await screen.findByRole('tab', { name: 'Greeks' }, { timeout: ASYNC_READY_TIMEOUT }))
+      await user.click(
+        await screen.findByRole('tab', { name: 'Greeks' }, { timeout: ASYNC_READY_TIMEOUT })
+      )
       const rows = await screen.findAllByRole('row')
       const editedRow = rows.find((row) => row.textContent?.includes('18AUG26 24600PE'))
       expect(editedRow).toBeDefined()
@@ -1761,5 +1820,74 @@ describe('StrategyBuilder identity orchestration', () => {
     expect(
       mocks.getOptionChain.mock.calls.filter(([, , , expiry]) => expiry === '13AUG26')
     ).toHaveLength(farCallsBeforeRefresh)
+  })
+})
+
+describe('StrategyBuilder analysing a strategy run', () => {
+  it('loads the latest run of the strategy with its open and squared-off legs', async () => {
+    mocks.getStrategyAnalysis.mockResolvedValue(relianceStrategyRun())
+
+    renderBuilder('/strategybuilder?strategy=5')
+
+    expect(await screen.findByTestId('analysed-run')).toHaveTextContent(
+      'Reliance STBT, run #9 (Live, running)'
+    )
+    expect(mocks.getStrategyAnalysis).toHaveBeenCalledWith(5, null)
+    expect(mocks.getPortfolioEntry).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'Underlying' })).toHaveTextContent('RELIANCE')
+    )
+    expect(screen.getByRole('combobox', { name: 'Option expiry' })).toHaveTextContent('18AUG26')
+    expect(screen.getByText('2500CE')).toBeInTheDocument()
+    expect(screen.getByText('2500PE')).toBeInTheDocument()
+  })
+
+  it('loads the run named in the address', async () => {
+    mocks.getStrategyAnalysis.mockResolvedValue(relianceStrategyRun())
+
+    renderBuilder('/strategybuilder?strategy=5&run=7')
+
+    await screen.findByTestId('analysed-run')
+    expect(mocks.getStrategyAnalysis).toHaveBeenCalledWith(5, 7)
+  })
+
+  it('says why a run cannot be analysed and loads nothing', async () => {
+    mocks.getStrategyAnalysis.mockRejectedValue(
+      new Error('This strategy has no filled orders yet, so there is nothing to analyse.')
+    )
+
+    renderBuilder('/strategybuilder?strategy=5')
+
+    await waitFor(() =>
+      expect(showToast.error).toHaveBeenCalledWith(
+        'This strategy has no filled orders yet, so there is nothing to analyse.'
+      )
+    )
+    expect(screen.queryByTestId('analysed-run')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Remove position' })).not.toBeInTheDocument()
+  })
+})
+
+describe('StrategyBuilder option chain and positions tabs', () => {
+  it('opens a strategy run on its positions, open and squared off', async () => {
+    mocks.getStrategyAnalysis.mockResolvedValue(relianceStrategyRun())
+
+    renderBuilder('/strategybuilder?strategy=5')
+
+    await screen.findByTestId('analysed-run')
+    expect(screen.getByRole('button', { name: 'Positions', pressed: true })).toBeInTheDocument()
+    const rows = await screen.findAllByTestId('position-book-row')
+    expect(rows.map((row) => row.textContent?.includes('Squared off'))).toEqual([false, true])
+    expect(screen.getByTestId('position-book-totals')).toHaveTextContent('Realised-3,000.00')
+  })
+
+  it('adds one lot of a strike from the option chain', async () => {
+    renderBuilder()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Option Chain' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Buy 24,600 CE / }))
+
+    await screen.findByRole('button', { name: 'Remove position' })
+    expect(screen.getByText('24600CE')).toBeInTheDocument()
   })
 })

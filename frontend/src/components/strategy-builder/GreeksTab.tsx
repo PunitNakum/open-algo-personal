@@ -10,7 +10,7 @@ import {
 } from '@/components/ui/table'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { PHONE_QUERY } from '@/lib/breakpoints'
-import type { StrategyLeg } from '@/lib/strategyMath'
+import { isLegClosed, type StrategyLeg } from '@/lib/strategyMath'
 import { formatIndian } from '@/lib/trading/format'
 import { cn } from '@/lib/utils'
 import { MICRO_LABEL, RULE } from './tags'
@@ -41,7 +41,8 @@ export function aggregatePositionGreeks(
   let vega = 0
 
   for (const leg of legs) {
-    if (!leg.active) continue
+    // A squared-off leg holds no position, so it has no Greeks.
+    if (!leg.active || isLegClosed(leg)) continue
     const sign = leg.side === 'BUY' ? 1 : -1
     const scale = sign * leg.lots * leg.lotSize
     if (leg.segment === 'FUTURE') {

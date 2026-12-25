@@ -57,6 +57,7 @@ import {
   maxQtyFor,
   type Product,
   productHintForLegs,
+  SCHEDULER_DTE_CHOICES,
   SIGNAL_LEG_EXCHANGES,
   SIGNAL_MODE_TABS,
   STRATEGY_DIRECTION_LABELS,
@@ -181,6 +182,7 @@ export default function StrategyWizard({ editing }: StrategyWizardProps = {}) {
   const [schedulerEnabled, setSchedulerEnabled] = useState(editing?.scheduler?.enabled ?? false)
   const [schedulerStart, setSchedulerStart] = useState(editing?.scheduler?.start_time ?? '09:15')
   const [schedulerStop, setSchedulerStop] = useState(editing?.scheduler?.auto_stop_time ?? '15:20')
+  const [schedulerDte, setSchedulerDte] = useState<number[]>(editing?.scheduler?.dte ?? [])
 
   const [strikePickerLegIndex, setStrikePickerLegIndex] = useState<number | null>(null)
 
@@ -481,6 +483,8 @@ export default function StrategyWizard({ editing }: StrategyWizardProps = {}) {
             start_time: schedulerStart,
             auto_stop_time: schedulerStop,
             default_mode: 'sandbox',
+            // A signal strategy enters on its signals, not on a calendar.
+            dte: isSignal ? [] : schedulerDte,
           }
         : null,
     }
@@ -946,6 +950,47 @@ export default function StrategyWizard({ editing }: StrategyWizardProps = {}) {
           <p className={cn(HINT, 'col-span-2')}>
             Required: a scheduled start with nothing to stop it runs until the session ends.
           </p>
+          {!isSignal && (
+            <div className="col-span-2 flex flex-col gap-1.5">
+              <span className="text-text-2 text-xs font-medium">Deploy on (DTE)</span>
+              <div className={SEG_GROUP}>
+                <button
+                  type="button"
+                  aria-pressed={schedulerDte.length === 0}
+                  className={segItem(schedulerDte.length === 0)}
+                  onClick={() => setSchedulerDte([])}
+                >
+                  Every day
+                </button>
+                {SCHEDULER_DTE_CHOICES.map((day) => {
+                  const chosen = schedulerDte.includes(day)
+                  return (
+                    <button
+                      key={day}
+                      type="button"
+                      aria-pressed={chosen}
+                      aria-label={`${day} DTE`}
+                      className={segItem(chosen, 'font-mono')}
+                      onClick={() =>
+                        setSchedulerDte((current) =>
+                          chosen
+                            ? current.filter((value) => value !== day)
+                            : [...current, day].sort((a, b) => a - b)
+                        )
+                      }
+                    >
+                      {day}
+                    </button>
+                  )
+                })}
+              </div>
+              <p className={HINT}>
+                {schedulerDte.length === 0
+                  ? 'Starts every scheduled day.'
+                  : `Starts only on ${schedulerDte.join(', ')} DTE: trading days to the nearest ${underlying || 'underlying'} expiry, 0 being expiry day. With a Tuesday expiry, 0 is Tuesday, 1 is Monday and 2 is the Friday before. Other days start nothing and say why under Events.`}
+              </p>
+            </div>
+          )}
         </div>
       )}
       <p className={HINT}>

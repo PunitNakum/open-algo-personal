@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const rest = vi.hoisted(() => ({
@@ -114,5 +114,40 @@ describe('strategy list P&L', () => {
     expect(within(row as HTMLTableRowElement).getAllByText('-52.00')).toHaveLength(2)
     expect(within(row as HTMLTableRowElement).getByText('0.00')).toBeInTheDocument()
     expect(row).not.toHaveTextContent('-19.50')
+  })
+})
+
+function BuilderAddress() {
+  const location = useLocation()
+  return <p data-testid="builder-address">{`${location.pathname}${location.search}`}</p>
+}
+
+describe('strategy list analyse', () => {
+  it('opens the Strategy Builder on the strategy’s positions', async () => {
+    rest.get.mockImplementation((url: string) => {
+      if (url === '/strategy/api/strategies') {
+        return Promise.resolve({ data: { data: [stoppedStrategy] } })
+      }
+      if (url === '/strategy/api/strategies/3/checkpoints') {
+        return Promise.resolve({ data: { data: [staleCheckpoint], run_id: 6 } })
+      }
+      return Promise.reject(new Error(`Unexpected GET ${url}`))
+    })
+
+    render(
+      <QueryClientProvider client={client()}>
+        <MemoryRouter initialEntries={['/strategy']}>
+          <Routes>
+            <Route path="/strategy" element={<StrategyList />} />
+            <Route path="/strategybuilder" element={<BuilderAddress />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Analyse test stat' }))
+    expect(await screen.findByTestId('builder-address')).toHaveTextContent(
+      '/strategybuilder?strategy=3'
+    )
   })
 })

@@ -5,8 +5,15 @@ import { apiClient } from '@/api/client'
 import { oiProfileApi } from '@/api/oi-profile'
 import { optionChainApi } from '@/api/option-chain'
 import { scalpingApi } from '@/api/scalping'
-import { type PortfolioEntry, strategyPortfolioApi, type Watchlist } from '@/api/strategy-portfolio'
+import { getStrategyAnalysis, type StrategyAnalysis } from '@/api/strategy_module'
+import {
+  type PortfolioEntry,
+  type PortfolioLeg,
+  strategyPortfolioApi,
+  type Watchlist,
+} from '@/api/strategy-portfolio'
 import { tradingApi } from '@/api/trading'
+import { BuilderOptionChain } from '@/components/strategy-builder/BuilderOptionChain'
 import { EditLegDialog } from '@/components/strategy-builder/EditLegDialog'
 import { GreeksTab, type LegGreeks } from '@/components/strategy-builder/GreeksTab'
 import {
@@ -18,6 +25,7 @@ import {
 import MultiStrikeOITab from '@/components/strategy-builder/MultiStrikeOITab'
 import { PayoffChart } from '@/components/strategy-builder/PayoffChart'
 import { PnLTab } from '@/components/strategy-builder/PnLTab'
+import { PositionBook } from '@/components/strategy-builder/PositionBook'
 import { PositionsPanel } from '@/components/strategy-builder/PositionsPanel'
 import { SaveStrategyDialog } from '@/components/strategy-builder/SaveStrategyDialog'
 import { Simulators } from '@/components/strategy-builder/Simulators'
@@ -29,7 +37,7 @@ import {
 } from '@/components/strategy-builder/TemplateDialog'
 import { TemplateGrid } from '@/components/strategy-builder/TemplateGrid'
 import { PHONE_SHEET, SHEET_BUTTON } from '@/components/strategy-builder/tags'
-import { WorkspaceLayout } from '@/components/strategy-builder/WorkspaceLayout'
+import { type LeftTab, WorkspaceLayout } from '@/components/strategy-builder/WorkspaceLayout'
 import { ExecuteBasketDialog } from '@/components/trading/ExecuteBasketDialog'
 import {
   AlertDialog,
@@ -72,9 +80,11 @@ import {
   isLegExecutable,
   nearestLegDays,
   netCredit,
+  type OptionType,
   payoffPriceRange,
   probabilityOfProfit,
   type ScenarioState,
+  type Side,
   type StrategyLeg,
   totalPnlAt,
   totalPremium,
@@ -151,7 +161,11 @@ export default function StrategyBuilder() {
   const [searchParams, setSearchParams] = useSearchParams()
   const [isHydrating, setIsHydrating] = useState(() => {
     const loadId = Number(searchParams.get('load'))
-    return searchParams.has('load') && Number.isFinite(loadId)
+    const strategyId = Number(searchParams.get('strategy'))
+    return (
+      (searchParams.has('load') && Number.isFinite(loadId)) ||
+      (searchParams.has('strategy') && Number.isFinite(strategyId))
+    )
   })
 
   const [selectedExchange, setSelectedExchange] = useState(defaultFnoExchange)
@@ -192,6 +206,9 @@ export default function StrategyBuilder() {
   const [saveDialogOpen, setSaveDialogOpen] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [loadedEntry, setLoadedEntry] = useState<PortfolioEntry | null>(null)
+  // A strategy run opened from /strategy with Analyse: its real positions.
+  const [analysedRun, setAnalysedRun] = useState<StrategyAnalysis | null>(null)
+  const [leftTab, setLeftTab] = useState<LeftTab>('library')
   const [pendingIdentityChange, setPendingIdentityChange] = useState<PendingIdentityChange | null>(
     null
   )
@@ -498,6 +515,7 @@ export default function StrategyBuilder() {
   // saved portfolio entry name; otherwise synthesises from current state.
   const computedStrategyName = useMemo(() => {
     if (loadedEntry?.name) return loadedEntry.name
+    if (analysedRun) return analysedRun.strategy_name
     const activeCount = legs.filter((l) => l.active).length
     const template = activeTemplate?.name
     const parts = [selectedUnderlying || 'Strategy']
@@ -505,7 +523,7 @@ export default function StrategyBuilder() {
     if (selectedExpiry) parts.push(selectedExpiry)
     if (activeCount > 0) parts.push(`(${activeCount}L)`)
     return parts.join(' ')
-  }, [loadedEntry, legs, activeTemplate, selectedUnderlying, selectedExpiry])
+  }, [loadedEntry, analysedRun, legs, activeTemplate, selectedUnderlying, selectedExpiry])
 
   // Reset all expiry- / chain-derived state in the same event handler as the
   // underlying or exchange change so React batches them into a single render.
@@ -544,6 +562,7 @@ export default function StrategyBuilder() {
     setTemplateDialogOpen(false)
     setEditLegId(null)
     setLoadedEntry(null)
+    setAnalysedRun(null)
   }, [])
 
   const applyIdentityChange = useCallback(
@@ -1492,6 +1511,45 @@ export default function StrategyBuilder() {
     setLegs((prev) => [...prev, newLeg])
   }, [])
 
+  // One lot from the option chain tab, at the contract's market price.
+  const handleChainAdd = useCallback(
+    (side: Side, optionType: OptionType, strike: number) => {
+      const market = activeChain ? resolveOptionContract(activeChain, optionType, strike) : null
+      if (market === null) {
+        showToast.error(
+          `${strike} ${optionType} is not available in the loaded chain. Press Refresh and try again.`
+        )
+        return
+      }
+      setLegs((prev) => [
+        ...prev,
+        {
+          id: uid(),
+          segment: 'OPTION',
+          side,
+          lots: 1,
+          lotSize: market.lotSize,
+          expiry: market.expiry,
+          strike,
+          optionType,
+          price: market.marketPrice,
+          iv: market.iv,
+          active: true,
+          symbol: market.symbol,
+          exchange: market.exchange,
+          expiryTs: market.expiryTs,
+          tickSize: market.tickSize,
+          contractValid: market.contractValid,
+          marketPrice: market.marketPrice,
+          referenceUnderlying: market.referenceUnderlying,
+          forwardPrice: market.forwardPrice ?? undefined,
+          marketGreeks: market.greeks,
+        },
+      ])
+    },
+    [activeChain]
+  )
+
   // Payoff
   const payoff = useMemo(() => {
     if (scenario.spot <= 0) {
@@ -1582,33 +1640,54 @@ export default function StrategyBuilder() {
     setDaysElapsed(0)
   }, [])
 
-  // Load a saved strategy when arriving with ?load=<id>. We restore symbol,
-  // exchange, expiry, and legs; greeks / synthetic-future will refetch
-  // automatically once the chain effect hooks pick up the change.
+  // Load a saved strategy when arriving with ?load=<id>, or a strategy run's
+  // positions when arriving with ?strategy=<id>[&run=<id>] from /strategy. We
+  // restore symbol, exchange, expiry, and legs; greeks / synthetic-future will
+  // refetch automatically once the chain effect hooks pick up the change.
   useEffect(() => {
     const loadId = searchParams.get('load')
-    if (!loadId) return
-    const id = Number(loadId)
+    const strategyParam = searchParams.get('strategy')
+    if (!loadId && !strategyParam) return
+    const id = Number(loadId ?? strategyParam)
     if (!Number.isFinite(id)) return
+    const runParam = searchParams.get('run')
+    const runId = runParam ? Number(runParam) : null
     let cancelled = false
     ;(async () => {
       try {
-        const entry = await strategyPortfolioApi.get(id)
+        let snapshot: {
+          exchange: string
+          underlying: string
+          expiry: string | null
+          legs: PortfolioLeg[]
+        }
+        let entry: PortfolioEntry | null = null
+        let analysis: StrategyAnalysis | null = null
+        if (loadId) {
+          entry = await strategyPortfolioApi.get(id)
+          snapshot = entry
+        } else {
+          analysis = await getStrategyAnalysis(
+            id,
+            runId !== null && Number.isFinite(runId) ? runId : null
+          )
+          snapshot = analysis
+        }
         if (cancelled) return
-        const hydratedExpiry = normalizeExpiryCode(entry.expiry ?? '')
+        const hydratedExpiry = normalizeExpiryCode(snapshot.expiry ?? '')
         hydratedIdentityRef.current = {
-          exchange: optionExchangeFor(entry.exchange),
-          underlying: entry.underlying,
+          exchange: optionExchangeFor(snapshot.exchange),
+          underlying: snapshot.underlying,
           expiry: hydratedExpiry,
         }
         // Apply the saved identity and legs in one React batch. Defaulting and
         // broker-fetch effects stay gated until this complete snapshot exists.
-        setSelectedExchange(entry.exchange)
-        setSelectedUnderlying(entry.underlying)
+        setSelectedExchange(snapshot.exchange)
+        setSelectedUnderlying(snapshot.underlying)
         setSelectedExpiry(hydratedExpiry)
         setChainData(null)
         // Hydrate legs. Mark them loaded so we don't overwrite user IV later.
-        const restored: StrategyLeg[] = entry.legs.map((l) => ({
+        const restored: StrategyLeg[] = snapshot.legs.map((l) => ({
           id: l.id ?? uid(),
           segment: l.segment,
           side: l.side,
@@ -1621,7 +1700,7 @@ export default function StrategyBuilder() {
           iv: l.iv ?? 0,
           active: l.active ?? true,
           symbol: l.symbol,
-          exchange: optionExchangeFor(entry.exchange),
+          exchange: optionExchangeFor(snapshot.exchange),
           exitPrice: l.exitPrice,
           // Saved payloads are not proof that the current broker listing still
           // has this contract. A fresh canonical resolver must mark it valid.
@@ -1632,11 +1711,16 @@ export default function StrategyBuilder() {
         setIvShiftPct(0)
         setDaysElapsed(0)
         setLoadedEntry(entry)
+        setAnalysedRun(analysis)
+        // A strategy's run opens on its positions, open and squared off.
+        if (analysis) setLeftTab('book')
         setIsHydrating(false)
-        showToast.success(`Loaded "${entry.name}"`)
-        // Remove the ?load param so subsequent state changes don't re-fire.
+        showToast.success(`Loaded "${entry?.name ?? analysis?.strategy_name ?? ''}"`)
+        // Remove the params so subsequent state changes don't re-fire.
         const nextParams = new URLSearchParams(searchParams)
         nextParams.delete('load')
+        nextParams.delete('strategy')
+        nextParams.delete('run')
         setSearchParams(nextParams, { replace: true })
       } catch (err) {
         if (!cancelled) {
@@ -1686,6 +1770,7 @@ export default function StrategyBuilder() {
           ? await strategyPortfolioApi.update(loadedEntry.id, payload)
           : await strategyPortfolioApi.create(payload)
         setLoadedEntry(saved)
+        setAnalysedRun(null)
         setSaveDialogOpen(false)
         showToast.success(loadedEntry ? 'Strategy updated' : 'Strategy saved')
       } finally {
@@ -1721,6 +1806,16 @@ export default function StrategyBuilder() {
             {loadedEntry.name}
           </span>
         )}
+        {analysedRun && (
+          <span
+            data-testid="analysed-run"
+            className="inline-flex items-center rounded-sm bg-brand-soft px-1.5 text-xs leading-5 text-brand"
+          >
+            {analysedRun.strategy_name}, run #{analysedRun.run.id} (
+            {analysedRun.run.mode === 'live' ? 'Live' : 'Sandbox'}
+            {analysedRun.run.stopped_at ? ', stopped' : ', running'})
+          </span>
+        )}
       </div>
 
       {/* Symbol header */}
@@ -1749,6 +1844,18 @@ export default function StrategyBuilder() {
       <h2 className="sr-only">Build a strategy</h2>
       <WorkspaceLayout
         legCount={legs.length}
+        leftTab={leftTab}
+        onLeftTabChange={setLeftTab}
+        optionChain={
+          <BuilderOptionChain
+            chain={activeChain?.chain ?? null}
+            expiry={normalizeExpiryCode(selectedExpiry)}
+            atmStrike={atmStrike}
+            legs={legs}
+            onAdd={handleChainAdd}
+          />
+        }
+        positionBook={<PositionBook legs={legs} onToggleLeg={toggleLeg} />}
         library={
           <TemplateGrid
             direction={direction}

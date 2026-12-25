@@ -255,6 +255,16 @@ export default function StrategyList() {
         size={phone ? 'touch' : 'xs'}
         variant="outline"
         className={className}
+        aria-label={`Analyse ${row.name}`}
+        title="Payoff, Greeks and P&L of the latest run's positions"
+        onClick={() => navigate(`/strategybuilder?strategy=${row.id}`)}
+      >
+        Analyse
+      </Button>
+      <Button
+        size={phone ? 'touch' : 'xs'}
+        variant="outline"
+        className={className}
         onClick={() => navigate(`/strategy/${row.id}`)}
       >
         Open

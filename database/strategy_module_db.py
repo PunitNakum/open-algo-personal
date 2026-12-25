@@ -222,6 +222,7 @@ EVENT_KINDS = (
     "leg_exit_filled",
     "leg_exit_rejected",
     "leg_close_manual",
+    "leg_added",
     "leg_expiry_fallback",
     "order_ack_unrecorded",
     # Per-leg risk
@@ -243,6 +244,7 @@ EVENT_KINDS = (
     "tick_source_switched_to_ws",
     "tick_source_stale",
     # Operational
+    "scheduled_start_skipped",
     "recovery_succeeded",
     "recovery_failed",
 )
@@ -2977,6 +2979,43 @@ def history_runs_and_fills(
     except Exception:
         logger.exception("Could not read the trade history for %s", user_id)
         return [], []
+
+
+def analysis_run_and_orders(
+    strategy_id: int, run_id: int | None = None
+) -> tuple[dict | None, list[dict]] | None:
+    """A run of this strategy and its orders, for the Analyse page.
+
+    ``run_id`` names the run; without it, the newest run with a filled order.
+    ``(None, [])`` when there is no such run, and None when the read failed,
+    so a failure is never shown as a strategy that has not traded.
+    """
+    filled = (SmStrategyOrder.filled_qty > 0) | (
+        SmStrategyOrder.filled_qty.is_(None) & (SmStrategyOrder.status == "complete")
+    )
+    try:
+        query = db_session.query(SmStrategyRun).filter(SmStrategyRun.strategy_id == strategy_id)
+        if run_id is not None:
+            run = query.filter(SmStrategyRun.id == run_id).first()
+        else:
+            run = (
+                query.join(SmStrategyOrder, SmStrategyOrder.run_id == SmStrategyRun.id)
+                .filter(filled)
+                .order_by(SmStrategyRun.started_at.desc(), SmStrategyRun.id.desc())
+                .first()
+            )
+        if run is None:
+            return None, []
+        orders = (
+            db_session.query(SmStrategyOrder)
+            .filter(SmStrategyOrder.run_id == run.id)
+            .order_by(SmStrategyOrder.placed_at.asc())
+            .all()
+        )
+        return run_to_dict(run), [order_to_dict(order) for order in orders]
+    except Exception:
+        logger.exception("Could not read the run to analyse for strategy %s", strategy_id)
+        return None
 
 
 # ---------------------------------------------------------------------------

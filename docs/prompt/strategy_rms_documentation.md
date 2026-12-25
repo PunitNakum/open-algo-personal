@@ -787,6 +787,33 @@ fill_taxes(order, product) -> float                          # statutory charges
   broker's contract note, and the page says so.
 - **An entry with no exit is not a trade yet** and is left out of the P&L.
 
+### Analyse
+
+The Analyse button on each strategy row opens the Strategy Builder
+(`/strategybuilder?strategy=<id>`, with `&run=<id>` for a given run) loaded
+with that strategy's real positions, so its Payoff, Greeks, P&L and margin
+tabs describe what the strategy holds.
+
+```python
+# analysis.py: no I/O
+parse_contract(symbol) -> Contract | None    # futures and options only
+build(orders, lot_size) -> {underlying, exchange, expiry, legs} | sentence
+```
+
+- **One endpoint**, `GET /strategy/api/strategies/<id>/analysis?run_id=`,
+  reads the newest run that filled an order when no run is named.
+- **Fills pair per contract, FIFO, by side**, not by leg id, because the
+  builder shows contracts and two legs on one strike are one position. What
+  is still held is an open leg at its average entry; what was squared off is a
+  closed leg with its average exit, whose P&L the builder freezes as realized.
+- **One underlying, whole lots.** A run that trades a second underlying, a
+  symbol that is not a future or an option, a quantity that is not whole lots,
+  or an underlying whose lot size cannot be read from the master contract is
+  refused with a sentence, never rounded or dropped. A failed read is an
+  error, never "no trades".
+- **The builder is a sandbox for the analysis.** Editing or adding legs there
+  changes nothing in the strategy; saving stores a Strategy Builder entry.
+
 ## Scheduler
 
 APScheduler `BackgroundScheduler` on `Asia/Kolkata`.
@@ -806,6 +833,15 @@ remove_entry_job(strategy_id) -> bool
 The start job starts with `entry_policy="schedule"`, so a start before the
 entry time waits for it (see *Waiting for the entry time* above). The entry job
 is the one job installed with `misfire_grace_time=None`.
+
+**DTE-wise deployment.** `scheduler.dte` lists the days to expiry a schedule
+starts on (0 to 4; empty means every scheduled day). At its start time the job
+reads the underlying's nearest options expiry from the master contract and
+counts trading days to it (`services/strategy_module/dte.py`): 0 is expiry day,
+1 the trading day before, with weekends and holidays skipped. A day that is not
+a chosen DTE day, or whose expiry cannot be read, starts nothing and records a
+`scheduled_start_skipped` event. The square-off job is unchanged: on a day with
+no run it does nothing.
 
 Four traps present in the platform's other schedulers, avoided here:
 
@@ -1125,11 +1161,11 @@ strategy scheduler failed is worse than one that boots without it.
 
 **Session API** (`blueprints/strategy_module.py`, `url_prefix="/strategy"`):
 `/strategy/api/strategies` CRUD, lifecycle (`start`, `stop`, `close_all`,
-`legs/<leg_id>/close`), `webhook/rotate`, `live`, `kill_switch`,
+`legs/<leg_id>/close`, `legs` to add a leg to the open run), `webhook/rotate`, `live`, `kill_switch`,
 `unlock_webhook`, and the read-only views (`runs`, `orders`, `events`,
 `webhook_events`, `checkpoints`, `orderbook`, `tradebook`, `positions`), and
-today's MTM (`strategies/mtm` for the total, `<id>/mtm` for one strategy), and
-`history` for the History page.
+today's MTM (`strategies/mtm` for the total, `<id>/mtm` for one strategy),
+`history` for the History page, and `<id>/analysis` for the Analyse button.
 
 **API-key surface** (`restx_api/strategy.py`, nine POST routes under
 `/api/v1/strategy/`): `list`, `status`, `start`, `stop`, `close_all`,

@@ -1,10 +1,11 @@
 """Cron scheduling for the /strategy module: automatic start, automatic square-off.
 
 A strategy carries a ``scheduler`` JSON config
-(``{enabled, days, start_time, auto_stop_time, default_mode}``) and this module
-turns it into at most two APScheduler jobs:
+(``{enabled, days, start_time, auto_stop_time, default_mode, dte}``) and this
+module turns it into at most two APScheduler jobs:
 
-    strategy:{id}:start   start a run at ``start_time`` on the configured days
+    strategy:{id}:start   start a run at ``start_time`` on the configured days,
+                          and only on the chosen DTE days when ``dte`` names any
     strategy:{id}:stop    square the run off at ``auto_stop_time``
 
 Everything here is deliberately different from the four schedulers that came
@@ -568,6 +569,43 @@ def list_jobs() -> list[dict[str, Any]]:
 # ---------------------------------------------------------------------------
 
 
+def _deploys_today(row: store.SmStrategy, config: dict[str, Any]) -> bool:
+    """Whether a DTE-wise schedule starts today; True when it names no DTE.
+
+    A day that is not one of the chosen DTE days, or whose DTE cannot be
+    worked out, starts nothing and says so on the event trail, because a
+    schedule that quietly skips a morning reads as a broken one.
+    """
+    chosen = config.get("dte") or []
+    if not chosen:
+        return True
+    from services.strategy_module.dte import today_dte
+
+    today = today_dte(str(row.underlying or ""), str(row.underlying_exchange or ""))
+    wanted = ", ".join(str(day) for day in chosen)
+    if today.dte is None:
+        message = f"Scheduled start skipped: today's DTE is unknown. {today.error}"
+        severity = "warn"
+    elif today.dte in chosen:
+        return True
+    else:
+        message = (
+            f"Scheduled start skipped: today is {today.dte} DTE to the {today.expiry} expiry, "
+            f"and this strategy deploys on {wanted} DTE."
+        )
+        severity = "info"
+    logger.info("%s (strategy %s)", message, row.id)
+    store.record_event(
+        int(row.id),
+        str(row.user_id),
+        "scheduled_start_skipped",
+        message,
+        severity=severity,
+        payload={"trigger_source": "scheduler", "dte": today.dte, "dte_days": chosen},
+    )
+    return False
+
+
 def run_scheduled_start(strategy_id: int) -> None:
     """Start a strategy on its schedule."""
     try:
@@ -592,6 +630,9 @@ def run_scheduled_start(strategy_id: int) -> None:
             logger.info(
                 "Scheduled start skipped: strategy %s is already %s", strategy_id, row.status
             )
+            return
+
+        if not _deploys_today(row, config):
             return
 
         mode = config.get("default_mode") or "sandbox"

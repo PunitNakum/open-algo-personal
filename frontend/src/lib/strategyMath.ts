@@ -380,13 +380,14 @@ export function totalPnlAt(
 }
 
 /**
- * Net credit (+) / debit (-) collected when opening the strategy.
- * Futures legs contribute 0 (no premium).
+ * Net credit (+) / debit (-) collected for the open position.
+ * Futures legs contribute 0 (no premium); a squared-off leg contributes 0,
+ * because its premium is already in its realised P&L.
  */
 export function netCredit(legs: StrategyLeg[]): number {
   let credit = 0
   for (const leg of legs) {
-    if (!leg.active) continue
+    if (!leg.active || isLegClosed(leg)) continue
     if (leg.segment !== 'OPTION') continue
     const qty = leg.lots * leg.lotSize
     credit += (leg.side === 'SELL' ? 1 : -1) * leg.price * qty
@@ -394,11 +395,11 @@ export function netCredit(legs: StrategyLeg[]): number {
   return credit
 }
 
-/** Total premium outlay (absolute). */
+/** Total premium of the open option legs (absolute); squared-off legs excluded. */
 export function totalPremium(legs: StrategyLeg[]): number {
   let total = 0
   for (const leg of legs) {
-    if (!leg.active || leg.segment !== 'OPTION') continue
+    if (!leg.active || isLegClosed(leg) || leg.segment !== 'OPTION') continue
     const qty = leg.lots * leg.lotSize
     total += leg.price * qty
   }

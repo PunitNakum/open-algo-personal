@@ -125,12 +125,18 @@ run remains open and managed for a retry.
 flip is still held under its exact `position_ref`, remains managed, and can be
 targeted by another exit even though the replacement side is also live.
 
-Entry and exit: `leg_entry_placed`, `leg_entry_filled`, `leg_entry_rejected`, `leg_exit_placed`, `leg_exit_filled`, `leg_exit_rejected`, `leg_close_manual`, `leg_expiry_fallback`, `order_ack_unrecorded`
+Entry and exit: `leg_entry_placed`, `leg_entry_filled`, `leg_entry_rejected`, `leg_exit_placed`, `leg_exit_filled`, `leg_exit_rejected`, `leg_close_manual`, `leg_added`, `leg_expiry_fallback`, `order_ack_unrecorded`
 
 Manual close events describe accepted intent only. `close_all_manual` uses
 `Operator requested closure of all held legs`, and `leg_close_manual` uses
 `Operator requested closure of leg <leg_id>`. Completed wording is reserved
 for the later fill-confirmed `run_stopped` transition.
+
+`leg_added` is written when the trader adds a leg to an open run from its
+option chain (`Leg <leg_id> added by hand: Sell 2 lots of <symbol>`), after the
+leg's stop and target are checkpointed and before its entry order is sent.
+Hand-added legs take ids from 1001 up, so they never collide with configured
+legs.
 
 `leg_expiry_fallback` is written at `warn` severity, before the entry goes out, when the chain did not list the expiry rank the leg asked for and a nearer one was used. A `next_week` leg trading the current week is a different trade from the one that was configured, so it is said out loud rather than inferred from the symbol afterwards.
 
@@ -159,7 +165,12 @@ all exact owners filled flat. Terminal finalization preserves
 
 Tick source: `tick_source_switched_to_polling`, `tick_source_switched_to_ws`, `tick_source_stale`
 
-Operational: `recovery_succeeded`, `recovery_failed`
+Operational: `scheduled_start_skipped`, `recovery_succeeded`, `recovery_failed`
+
+`scheduled_start_skipped` is written when a DTE-wise schedule reaches its
+start time on a day that is not one of its chosen DTE days (`info`), or on a
+day whose DTE cannot be worked out because the nearest expiry cannot be read
+(`warn`). Nothing is started either way.
 
 Operational severity carries meaning. `recovery_failed` can mean an ordinary
 malformed run with no proven exposure was finalised, or that proven exposure

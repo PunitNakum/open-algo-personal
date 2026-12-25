@@ -61,6 +61,7 @@ import {
   universeTabLabel,
 } from '@/types/strategy_module'
 import { showToast } from '@/utils/toast'
+import { AddLegDialog } from './detail/AddLegDialog'
 import { ConfirmDialog } from './detail/detailParts'
 import { EventsTab } from './detail/EventsTab'
 import { HistoryTab } from './detail/HistoryTab'
@@ -160,6 +161,7 @@ export default function StrategyDetail() {
   const [startMode, setStartMode] = useState<RunMode>('sandbox')
   const [startEntry, setStartEntry] = useState<EntryChoice>('wait')
   const [closingLegId, setClosingLegId] = useState<number | null>(null)
+  const [addLegOpen, setAddLegOpen] = useState(false)
   const [rotatedToken, setRotatedToken] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState('live')
 
@@ -394,6 +396,28 @@ export default function StrategyDetail() {
       {stopMutation.isPending ? 'Stopping…' : 'Stop & Close Positions'}
     </Button>
   )
+  // Batch only, and only while a run is open: a hand-added leg belongs to the
+  // run that manages it. The run's mode must be known, because the dialog
+  // shows where the order goes and the server checks it against the run.
+  const currentRunMode = runs.find((run) => run.id === strategy.current_run_id)?.mode ?? null
+  const addLegReason =
+    currentRunMode === null ? 'Waiting for the run to load before a leg can be added' : undefined
+  const addLegButton = running && strategy.strategy_kind !== 'signal' && (
+    <Button
+      variant="outline"
+      size={size}
+      disabled={currentRunMode === null}
+      onClick={() => setAddLegOpen(true)}
+      title={addLegReason ?? 'Add a leg to this run from the option chain'}
+    >
+      Add leg
+    </Button>
+  )
+  const onLegAdded = () => {
+    queryClient.invalidateQueries({ queryKey: strategyQueryKeys.orders(numId) })
+    queryClient.invalidateQueries({ queryKey: strategyQueryKeys.events(numId) })
+    live.refresh()
+  }
   const unlockButton = strategy.webhook_locked && (
     <Button
       variant="outline"
@@ -560,6 +584,7 @@ export default function StrategyDetail() {
       <div className={cn('bg-surface flex flex-col gap-2 border-b border-line py-3', INSET, RULE)}>
         {signalStart && <SignalStartNote />}
         <div className="grid grid-cols-2 gap-2">
+          {addLegButton && <WithReason reason={addLegReason}>{addLegButton}</WithReason>}
           {running && unlockButton}
           {liveToggle}
           <WithReason reason={editReason}>{editButton}</WithReason>
@@ -583,6 +608,7 @@ export default function StrategyDetail() {
           {/* Set apart from the rest so it is never pressed for a neighbour. */}
           <span aria-hidden="true" className={cn('border-line mx-1 h-6 border-l', RULE)} />
           {stopButton}
+          {addLegButton}
           {cancelEntryButton}
           {unlockButton}
           {startButton}
@@ -792,6 +818,16 @@ export default function StrategyDetail() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {currentRunMode !== null && (
+        <AddLegDialog
+          open={addLegOpen}
+          onOpenChange={setAddLegOpen}
+          strategy={strategy}
+          mode={currentRunMode}
+          onAdded={onLegAdded}
+        />
+      )}
 
       <ConfirmDialog
         open={confirmEnableLive}

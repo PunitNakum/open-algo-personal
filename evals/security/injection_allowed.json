@@ -142,6 +142,13 @@
       "reason": "An offline migration: table, column and DDL come from missing_columns, a filter over the module's ADDED_COLUMNS."
     },
     {
+      "file": "upgrade/migrate_strategy_pending_entry.py",
+      "function": "apply_migration",
+      "sink": "sqlalchemy.text",
+      "count": 1,
+      "reason": "An offline migration: the table is the module's TABLE constant, and column and DDL come from missing_columns, a filter over the module's literal COLUMNS tuple."
+    },
+    {
       "file": "upgrade/rotate_pepper.py",
       "function": "Rotator._rotate_auth_fernet_column",
       "sink": ".execute",

@@ -298,6 +298,10 @@ export function SetupTab({ strategy }: { strategy: Strategy }) {
           <>
             <RiskRow label="Enabled" value="yes" />
             <RiskRow label="Days" value={scheduler.days.join(', ')} />
+            <RiskRow
+              label="Deploy on (DTE)"
+              value={scheduler.dte?.length ? `${scheduler.dte.join(', ')} DTE` : 'Every day'}
+            />
             <RiskRow label="Start time (IST)" value={scheduler.start_time ?? '--'} />
             <RiskRow label="Auto-stop time (IST)" value={scheduler.auto_stop_time ?? '--'} />
             <RiskRow label="Default mode" value={scheduler.default_mode} />

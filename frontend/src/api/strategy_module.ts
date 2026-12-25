@@ -16,6 +16,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSocketContext } from '@/components/socket/SocketProvider'
 import { normalizeExpiryCode } from '@/lib/strategyContracts'
 import { useAuthStore } from '@/stores/authStore'
+import type { OptionStrike } from '@/types/option-chain'
 import type {
   BrokerOrder,
   BrokerPosition,
@@ -218,6 +219,34 @@ export async function closeLeg(id: number, legId: number): Promise<LegCloseOutco
   const response = await webClient.post<LegCloseOutcome>(
     `${BASE}/strategies/${id}/legs/${legId}/close`
   )
+  return response.data
+}
+
+/** One leg to add to the open run, as the Add leg dialog sends it. */
+export interface AddedLegPayload {
+  symbol: string
+  exchange: string
+  side: 'BUY' | 'SELL'
+  lots: number
+  /** The destination the page showed; the server refuses the add if the run's differs. */
+  mode: RunMode
+  sl_pts: number | null
+  target_pts: number | null
+}
+
+export interface AddedLegOutcome {
+  leg_id: number
+  broker_order_id: string | null
+}
+
+/**
+ * Add a leg to the strategy's open run and place its entry.
+ *
+ * A refused entry is an error even though the leg was created, because the
+ * broker holds nothing for it; the message names the broker's reason.
+ */
+export async function addRunLeg(id: number, payload: AddedLegPayload): Promise<AddedLegOutcome> {
+  const response = await webClient.post<AddedLegOutcome>(`${BASE}/strategies/${id}/legs`, payload)
   return response.data
 }
 
@@ -791,6 +820,55 @@ export async function getStrategyMtm(id: number, mode?: RunMode | null): Promise
     params: mode ? { mode } : {},
   })
   return response.data
+}
+
+/** One contract of a run's position, in the Strategy Builder's leg shape. */
+export interface AnalysisLeg {
+  id: string
+  segment: 'OPTION' | 'FUTURE'
+  side: 'BUY' | 'SELL'
+  lots: number
+  lotSize: number
+  expiry: string
+  strike?: number
+  optionType?: 'CE' | 'PE'
+  /** Average entry, per unit. */
+  price: number
+  active: boolean
+  symbol: string
+  /** Average exit, per unit; present only on a squared-off leg. */
+  exitPrice?: number
+}
+
+/** A strategy run's positions, ready for the Strategy Builder to analyse. */
+export interface StrategyAnalysis {
+  strategy_id: number
+  strategy_name: string
+  underlying: string
+  exchange: string
+  expiry: string
+  legs: AnalysisLeg[]
+  run: { id: number; mode: RunMode; started_at: string | null; stopped_at: string | null }
+}
+
+interface StrategyAnalysisResponse {
+  status: 'success'
+  data: StrategyAnalysis
+}
+
+/**
+ * A run's positions as builder legs. Without a run, the newest that filled an
+ * order. A run that cannot be analysed rejects with the server's sentence.
+ */
+export async function getStrategyAnalysis(
+  id: number,
+  runId?: number | null
+): Promise<StrategyAnalysis> {
+  const response = await webClient.get<StrategyAnalysisResponse>(
+    `${BASE}/strategies/${id}/analysis`,
+    { params: runId != null ? { run_id: runId } : {} }
+  )
+  return response.data.data
 }
 
 // ---------------------------------------------------------------------------
@@ -1693,6 +1771,66 @@ export interface OptionStrikes {
   error: string | null
 }
 
+async function fetchListedChain(
+  apiKey: string,
+  underlying: string,
+  underlyingExchange: string,
+  expiryDate: string | null
+) {
+  const response = await optionChainApi.getOptionChain(
+    apiKey,
+    underlying,
+    underlyingExchange,
+    normalizeExpiryCode(expiryDate as string),
+    STRIKE_COUNT
+  )
+  if (response.status !== 'success') {
+    throw new Error(response.message || 'The option chain came back empty.')
+  }
+  return response
+}
+
+export interface ListedOptionChain {
+  /** The rows with their quotes; null while loading or after a failure. */
+  rows: OptionStrike[] | null
+  atmStrike: number | null
+  error: string | null
+}
+
+/**
+ * One expiry's option chain with its quotes, refreshed every `refreshMs`.
+ *
+ * Shares its cache entry with `useOptionStrikes`, so a page that already read
+ * the strikes does not ask again.
+ */
+export function useListedOptionChain(
+  underlying: string,
+  underlyingExchange: string,
+  expiryDate: string | null,
+  enabled: boolean,
+  refreshMs: number
+): ListedOptionChain {
+  const { apiKey } = useAuthStore()
+  const active = enabled && Boolean(apiKey) && Boolean(underlying) && Boolean(expiryDate)
+  const query = useQuery({
+    queryKey: contractQueryKeys.strikes(underlying, underlyingExchange, expiryDate ?? ''),
+    queryFn: () => fetchListedChain(apiKey as string, underlying, underlyingExchange, expiryDate),
+    enabled: active,
+    refetchInterval: active ? refreshMs : false,
+    retry: false,
+  })
+  return {
+    rows: query.data?.chain ?? null,
+    atmStrike: query.data?.atm_strike ?? null,
+    error: query.isError
+      ? errorMessage(
+          query.error,
+          'The option chain could not be loaded. Download the master contract and try again.'
+        )
+      : null,
+  }
+}
+
 /**
  * The strikes listed for one underlying and expiry.
  *
@@ -1711,19 +1849,7 @@ export function useOptionStrikes(
 
   const query = useQuery({
     queryKey: contractQueryKeys.strikes(underlying, underlyingExchange, expiryDate ?? ''),
-    queryFn: async () => {
-      const response = await optionChainApi.getOptionChain(
-        apiKey as string,
-        underlying,
-        underlyingExchange,
-        normalizeExpiryCode(expiryDate as string),
-        STRIKE_COUNT
-      )
-      if (response.status !== 'success') {
-        throw new Error(response.message || 'The option chain came back empty.')
-      }
-      return response
-    },
+    queryFn: () => fetchListedChain(apiKey as string, underlying, underlyingExchange, expiryDate),
     enabled: active,
     staleTime: 60_000,
     retry: false,

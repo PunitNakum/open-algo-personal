@@ -280,7 +280,7 @@ MAX_SIGNAL_LOTS = 10_000
 
 TRAIL_FIELDS = ("x", "y")
 LOCK_PROFIT_FIELDS = ("mode", "if_profit_reaches", "lock_profit", "trail_step")
-SCHEDULER_FIELDS = ("enabled", "days", "start_time", "auto_stop_time", "default_mode")
+SCHEDULER_FIELDS = ("enabled", "days", "start_time", "auto_stop_time", "default_mode", "dte")
 
 MIN_LEGS = 1
 MAX_LEGS = 10
@@ -788,8 +788,29 @@ def _validate_lock_profit(raw: Any) -> dict | None:
     return clean
 
 
+def _scheduler_dte(raw: Any, label: str) -> list[int]:
+    """The DTE days a schedule starts on: whole numbers 0 to 4, or empty for every day."""
+    from services.strategy_module.dte import DTE_CHOICES
+
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise ValidationError(f"{label} must be a list of DTE days, 0 to 4")
+    chosen: list[int] = []
+    for index, value in enumerate(raw):
+        if isinstance(value, bool) or not isinstance(value, int) or value not in DTE_CHOICES:
+            raise ValidationError(f"{label}[{index}] must be a whole number from 0 to 4")
+        if value in chosen:
+            raise ValidationError(f"{label} lists {value} DTE more than once")
+        chosen.append(value)
+    return sorted(chosen)
+
+
 def _validate_scheduler(raw: Any) -> dict | None:
-    """``{enabled, days[], start_time, auto_stop_time, default_mode}``.
+    """``{enabled, days[], start_time, auto_stop_time, default_mode, dte[]}``.
+
+    ``dte`` narrows the days further to the chosen days to expiry of the
+    underlying's nearest expiry (0 is expiry day); empty means every day.
 
     The times and days are only enforced as present once the scheduler is
     enabled, so a half-filled panel still saves. ``default_mode`` defaults to
@@ -835,6 +856,7 @@ def _validate_scheduler(raw: Any) -> dict | None:
         "default_mode": _choice(
             data.get("default_mode") or "sandbox", store.RUN_MODES, f"{label}.default_mode"
         ),
+        "dte": _scheduler_dte(data.get("dte"), f"{label}.dte"),
     }
 
 
@@ -1727,6 +1749,89 @@ def close_one_leg(sid, leg_id):
     )
 
 
+ADDED_LEG_FIELDS = ("symbol", "exchange", "side", "lots", "mode", "sl_pts", "target_pts")
+
+
+def _validate_added_leg(body: dict) -> Any:
+    """The body of an Add leg request as an ``AddedLegRequest``.
+
+    Every field has its exact JSON type: text is text, lots a whole number,
+    stops positive numbers or null. ``mode`` is the destination the trader saw
+    on the page, and the engine refuses the add if the run's mode differs.
+    """
+    from services.strategy_module.added_leg import AddedLegRequest
+    from services.strategy_module.symbol_resolver import DERIVATIVE_EXCHANGES
+
+    _reject_unknown(body, ADDED_LEG_FIELDS, "The request")
+    symbol = body.get("symbol")
+    if not isinstance(symbol, str) or not symbol.strip() or len(symbol) > 100:
+        raise ValidationError("symbol must be the contract's symbol as text")
+    exchange = body.get("exchange")
+    if exchange not in DERIVATIVE_EXCHANGES:
+        raise ValidationError(f"exchange must be one of: {', '.join(sorted(DERIVATIVE_EXCHANGES))}")
+    side = body.get("side")
+    if side not in ("BUY", "SELL"):
+        raise ValidationError("side must be BUY or SELL")
+    mode = body.get("mode")
+    if mode not in store.RUN_MODES:
+        raise ValidationError(f"mode must be one of: {', '.join(sorted(store.RUN_MODES))}")
+    lots = body.get("lots")
+    if isinstance(lots, bool) or not isinstance(lots, int) or not 1 <= lots <= MAX_LOTS:
+        raise ValidationError(f"lots must be a whole number from 1 to {MAX_LOTS}")
+
+    def stop(name: str) -> float | None:
+        value = body.get(name)
+        if value is None:
+            return None
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            raise ValidationError(f"{name} must be a number of points, or null for none")
+        if not math.isfinite(value) or value <= 0:
+            raise ValidationError(f"{name} must be more than 0 points, or null for none")
+        return float(value)
+
+    return AddedLegRequest(
+        symbol=symbol.strip().upper(),
+        exchange=exchange,
+        position="B" if side == "BUY" else "S",
+        lots=lots,
+        mode=mode,
+        sl_pts=stop("sl_pts"),
+        target_pts=stop("target_pts"),
+    )
+
+
+@strategy_module_bp.route("/api/strategies/<int:sid>/legs", methods=["POST"])
+@check_session_validity
+@_api_limit
+def add_run_leg(sid):
+    """Add one leg to the strategy's open run and place its entry.
+
+    The leg is managed by the run like a configured one (its stop and target,
+    the combined MTM rules, exit time, Close all, the kill switch) and exists
+    for this run only.
+    """
+    username, _row, error = _resolve(sid)
+    if error:
+        return error
+    body, body_error = _json_body()
+    if body_error:
+        return body_error
+    try:
+        request_leg = _validate_added_leg(body)
+    except ValidationError as exc:
+        return _error(str(exc), 400)
+
+    from services.strategy_module import added_leg
+
+    result = added_leg.add_leg(sid, username, request_leg)
+    if result.leg_id is None:
+        return _error(result.error or "The leg could not be added", 409)
+    payload = {"leg_id": result.leg_id, "broker_order_id": result.broker_order_id}
+    if not result.ok:
+        return _error(f"The leg was added but its order was refused: {result.error}", 422, payload)
+    return _ok(payload, 201)
+
+
 @strategy_module_bp.route("/api/strategies/<int:sid>/unlock_webhook", methods=["POST"])
 @check_session_validity
 @_api_limit
@@ -2053,6 +2158,63 @@ def strategy_mtm(sid):
         mode = every[-1]["mode"] if every else None
     traces = [trace for trace in every if trace["mode"] == mode]
     return _ok(_mtm_payload(traces, mode, modes))
+
+
+@strategy_module_bp.route("/api/strategies/<int:sid>/analysis", methods=["GET"])
+@check_session_validity
+@_api_limit
+def strategy_analysis(sid):
+    """A run's positions as Strategy Builder legs, for the Analyse page.
+
+    ``run_id`` names the run; without it, the newest run that filled an order.
+    Open legs carry their average entry, squared-off legs their exit as well.
+    """
+    from services.strategy_module import analysis
+    from services.strategy_module.symbol_resolver import lot_size_for
+
+    _username, row, error = _resolve(sid)
+    if error:
+        return error
+    run_id, error = _int_arg("run_id")
+    if error:
+        return error
+
+    found = store.analysis_run_and_orders(sid, run_id)
+    if found is None:
+        return _error("The strategy's trades could not be read. Try again in a moment.", 500)
+    run, orders = found
+    if run is None:
+        message = (
+            "That run does not belong to this strategy."
+            if run_id is not None
+            else "This strategy has no filled orders yet, so there is nothing to analyse."
+        )
+        return _error(message, 404)
+
+    first = next(
+        (c for o in orders if (c := analysis.parse_contract(str(o.get("symbol") or "")))),
+        None,
+    )
+    exchange = next((str(o.get("exchange") or "") for o in orders), "")
+    lot_size = lot_size_for(first.underlying, exchange) if first else None
+    legs = analysis.build(orders, lot_size)
+    if isinstance(legs, str):
+        return _error(legs, 422)
+    return _ok(
+        {
+            "data": {
+                **legs,
+                "strategy_id": sid,
+                "strategy_name": row.name,
+                "run": {
+                    "id": run["id"],
+                    "mode": run["mode"],
+                    "started_at": run["started_at"],
+                    "stopped_at": run["stopped_at"],
+                },
+            }
+        }
+    )
 
 
 # ---------------------------------------------------------------------------
