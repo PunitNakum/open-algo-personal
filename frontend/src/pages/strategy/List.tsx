@@ -19,7 +19,7 @@ import {
   StratBand,
   StratPanel,
 } from '@/components/strategy-module/StrategyParts'
-import { strategyStatusPill } from '@/components/strategy-module/strategyLook'
+import { PAGE_STACK, strategyStatusPill } from '@/components/strategy-module/strategyLook'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -287,7 +287,7 @@ export default function StrategyList() {
   )
 
   return (
-    <div data-page-flush className="flex min-w-0 flex-col">
+    <div data-page-flush className={PAGE_STACK}>
       <StratBand
         title="Strategies"
         description="Multi-leg options strategies with end-to-end risk management. Sandbox by default; live mode requires explicit per-strategy opt-in."

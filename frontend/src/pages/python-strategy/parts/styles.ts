@@ -41,7 +41,7 @@ export const TABLE_WRAP = 'border-line overflow-x-auto rounded-md border'
 
 export const TABLE = cn(
   'w-full border-collapse text-sm leading-5',
-  '[&_th]:bg-raised [&_th]:h-8 [&_th]:px-3 [&_th]:text-left [&_th]:align-middle [&_th]:text-xs [&_th]:leading-4 [&_th]:font-medium [&_th]:tracking-[0.06em] [&_th]:text-text-3 [&_th]:uppercase [&_th]:font-stretch-[90%]',
+  '[&_th]:bg-raised [&_th]:h-10 [&_th]:px-3 [&_th]:text-left [&_th]:align-middle [&_th]:text-xs [&_th]:leading-4 [&_th]:font-medium [&_th]:text-text-2',
   '[&_td]:text-text-2 [&_td]:px-3 [&_td]:py-2 [&_td]:align-top',
   '[&_tr]:border-grid [&_tr]:border-b [&_thead_tr]:border-line [&_tbody_tr:last-child]:border-b-0',
   '[&_code]:text-foreground [&_code]:text-xs',

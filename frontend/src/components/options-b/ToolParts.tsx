@@ -30,7 +30,7 @@ export { INSET }
  * Table's own scroll box would keep the header from sticking.
  */
 export const HEAD_ROW =
-  'border-b border-line text-left text-xs leading-4 text-text-3 uppercase tracking-[0.06em] font-stretch-[90%] [--tw-border-style:var(--rule-style)] [&>th]:h-8 [&>th]:px-2 [&>th]:font-medium [&>th]:whitespace-nowrap [&>th:first-child]:pl-3 xl:[&>th:first-child]:pl-4 [&>th:last-child]:pr-3 xl:[&>th:last-child]:pr-4'
+  'border-b border-line text-left text-xs leading-4 text-text-2 [--tw-border-style:var(--rule-style)] [&>th]:h-8 [&>th]:px-2 [&>th]:font-medium [&>th]:whitespace-nowrap [&>th:first-child]:pl-3 xl:[&>th:first-child]:pl-4 [&>th:last-child]:pr-3 xl:[&>th:last-child]:pr-4'
 
 /** A body row: 32 high on the grid hairline, figures right-aligned by each cell. */
 export const BODY_ROW =
@@ -134,7 +134,7 @@ export function StatStrip({
               {sentences ? <dt className="sr-only">{`${item.label}: ${value}`}</dt> : null}
               <dt
                 aria-hidden={sentences || undefined}
-                className="text-xs leading-4 font-medium tracking-[0.06em] [overflow-wrap:anywhere] text-text-2 uppercase font-stretch-[90%]"
+                className="text-xs leading-4 font-medium [overflow-wrap:anywhere] text-text-2"
               >
                 {item.label}
               </dt>

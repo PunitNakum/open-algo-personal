@@ -21,7 +21,7 @@ export { RULE }
 
 /** A micro label: 12px spaced capitals at 90% width, in the quietest text. */
 export const MICRO =
-  'text-xs leading-4 font-medium tracking-[0.06em] uppercase font-stretch-[90%] text-text-3 whitespace-nowrap'
+  'text-xs leading-4 font-medium text-text-2 whitespace-nowrap'
 
 /** The layer over the pane that centres the panel, without a ground of its own. */
 export const SCRIM_BARE = 'absolute inset-0 z-40 flex items-center justify-center'

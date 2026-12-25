@@ -398,7 +398,7 @@ export function MessageComposer({
           <SelectContent>
             {Object.entries(getTemplatesByCategory(isCrypto)).map(([category, templates]) => (
               <SelectGroup key={category}>
-                <SelectLabel className="text-xs leading-4 font-medium tracking-[0.06em] text-text-3 uppercase font-stretch-[90%]">
+                <SelectLabel className="text-xs leading-4 font-medium text-text-2">
                   {CATEGORY_LABELS[category as CategorizedTemplate['category']]}
                 </SelectLabel>
                 {templates.map((template) => (

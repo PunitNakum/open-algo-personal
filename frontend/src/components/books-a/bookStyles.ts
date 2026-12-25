@@ -4,7 +4,7 @@
  */
 
 // Panel hairlines turn dashed in Analyzer; row lines inside a list stay solid.
-export { MICRO, MISSING, RULE } from '@/lib/classes'
+export { MICRO, MISSING, PAGE_STACK, RULE, SURFACE_CARD } from '@/lib/classes'
 
 /*
  * Below 1024 a book table is wider than the screen: its symbol and action

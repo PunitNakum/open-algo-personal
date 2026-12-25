@@ -93,7 +93,7 @@ function PnlCell({
   )
 }
 
-const HEAD = 'h-8 text-xs leading-4 font-medium tracking-[0.06em] text-text-3 uppercase'
+const HEAD = 'h-8 text-xs leading-4 font-medium text-text-2'
 
 /** One P&L row: the leg, its current price (open legs only) and its P&L. */
 interface PnlRow {
@@ -406,10 +406,7 @@ export function PnLTab({ legs, fnoExchange, fallbackPrices, formatCurrency }: Pn
             {rows.length > 0 && (
               <TableFooter>
                 <TableRow>
-                  <TableCell
-                    colSpan={6}
-                    className="pl-4 text-xs leading-4 font-medium tracking-[0.06em] text-text-3 uppercase"
-                  >
+                  <TableCell colSpan={6} className="pl-4 text-xs leading-4 font-medium text-text-2">
                     Total P&amp;L
                   </TableCell>
                   <TableCell className="pr-4 text-right text-sm whitespace-nowrap">

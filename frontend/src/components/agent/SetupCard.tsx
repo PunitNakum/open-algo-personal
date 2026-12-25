@@ -24,7 +24,7 @@ export function SetupCard({ botName, disabled, onPick, onOther }: SetupCardProps
       className="w-full max-w-md space-y-3 rounded-md border border-line bg-raised p-3 text-left [--tw-border-style:var(--rule-style)]"
     >
       <div className="space-y-1">
-        <p className="flex items-center gap-1.5 text-xs font-medium tracking-[0.06em] text-text-3 uppercase">
+        <p className="flex items-center gap-1.5 text-xs font-medium text-text-2">
           <Sparkles className="h-3.5 w-3.5" aria-hidden />
           Pick a starting point
         </p>

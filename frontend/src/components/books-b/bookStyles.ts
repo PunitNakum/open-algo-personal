@@ -4,7 +4,7 @@
  */
 
 // Panel hairlines turn dashed in Analyzer; row lines inside a table stay solid.
-export { MICRO, MISSING, RULE } from '@/lib/classes'
+export { MICRO, MISSING, PAGE_STACK, RULE, SURFACE_CARD } from '@/lib/classes'
 
 /** Side, not outcome: buy blue, sell orange, anything else (MULTI, Multiple) neutral. */
 export function sideVariant(action: unknown): 'buy' | 'sell' | 'secondary' {
@@ -44,7 +44,7 @@ export const SORT_BAR_ROW =
 export const SORT_BAR_HIDE = 'max-md:sr-only'
 
 /** A filter group's micro label: upper case by CSS, so the copy keeps its own casing. */
-export const FILTER_GROUP_LABEL = 'text-text-3 text-xs font-medium tracking-[0.06em] uppercase'
+export const FILTER_GROUP_LABEL = 'text-text-2 text-xs font-medium'
 
 /*
  * From 768 to 1279 a book scrolls sideways with Symbol pinned at the left,

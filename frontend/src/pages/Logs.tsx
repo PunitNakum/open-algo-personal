@@ -53,7 +53,7 @@ interface LogsResponse {
 }
 
 const MICRO =
-  'text-text-3 text-xs leading-4 font-medium tracking-[0.06em] whitespace-nowrap uppercase font-stretch-[90%]'
+  'text-text-2 text-xs leading-4 font-medium whitespace-nowrap'
 
 /** A request field as the request carried it, or undefined when it is absent. */
 function requestField(data: Record<string, unknown>, key: string): string | undefined {

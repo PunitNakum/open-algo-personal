@@ -211,7 +211,7 @@ export function TimeframeMenu({
                 <section key={group} className="mt-1 border-t border-line pt-1">
                   <button
                     type="button"
-                    className="flex h-6 w-full items-center justify-between rounded-sm pr-1.5 pl-2 text-xs leading-4 font-medium tracking-[0.06em] text-text-3 uppercase font-stretch-[90%] hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring max-md:h-11"
+                    className="flex h-6 w-full items-center justify-between rounded-sm pr-1.5 pl-2 text-xs leading-4 font-medium text-text-2 hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring max-md:h-11"
                     aria-expanded={!folded.has(group)}
                     onClick={() =>
                       setFolded((before) => {

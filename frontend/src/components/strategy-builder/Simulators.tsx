@@ -40,9 +40,9 @@ function SliderRow({
       )}
     >
       <div className="flex items-baseline gap-2">
-        <div className="min-w-0 flex-1 max-md:flex max-md:items-baseline max-md:gap-2">
+        <div className="min-w-0 flex-1">
           <div className="text-sm leading-5 font-medium text-foreground">{label}</div>
-          <div className="truncate text-xs text-text-3">{sublabel}</div>
+          <div className="text-xs leading-4 text-text-3">{sublabel}</div>
         </div>
         <span className="shrink-0 font-mono text-sm text-foreground tabular-nums">
           {formatter(value)}
@@ -139,8 +139,8 @@ export function Simulators({
           <h3 className="shrink-0 text-sm leading-5 font-semibold text-foreground">
             What-If Simulator
           </h3>
-          <p className="truncate text-xs text-text-3">
-            Stress-test the strategy across spot, IV and time
+          <p className="text-xs leading-4 text-text-3">
+            Drag a slider to see the profit or loss if the price, volatility or date changes
           </p>
         </div>
         <Button
@@ -158,7 +158,7 @@ export function Simulators({
         <SliderRow
           label="Spot Price"
           accessibleLabel="Spot price shift"
-          sublabel="Move underlying up or down"
+          sublabel="If the underlying moves"
           value={spotShiftPct}
           min={-10}
           max={10}
@@ -170,7 +170,7 @@ export function Simulators({
         <SliderRow
           label="Implied Volatility"
           accessibleLabel="Implied volatility shift"
-          sublabel="Vol expansion or crush"
+          sublabel="If option prices get dearer or cheaper"
           value={ivShiftPct}
           min={-50}
           max={50}
@@ -182,7 +182,7 @@ export function Simulators({
         <SliderRow
           label={isSubDay ? 'Hours Forward' : 'Days Forward'}
           accessibleLabel="Time forward"
-          sublabel="Advance time toward expiry"
+          sublabel="As expiry gets closer"
           value={timeSliderValue}
           min={0}
           max={timeSliderMax}

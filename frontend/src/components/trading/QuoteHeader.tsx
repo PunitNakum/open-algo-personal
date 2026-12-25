@@ -28,7 +28,7 @@ export interface QuoteHeaderProps {
 
 /** A field label in the dense terminal forms. */
 const MICRO =
-  'shrink-0 text-xs font-medium leading-4 tracking-[0.06em] whitespace-nowrap text-text-3 uppercase font-stretch-[90%]'
+  'shrink-0 text-xs font-medium leading-4 whitespace-nowrap text-text-2'
 
 /** One side of the touch: its best price and the size resting there. */
 function QuoteSide({

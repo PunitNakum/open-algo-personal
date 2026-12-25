@@ -137,7 +137,7 @@ function MetricCell({ title, value, subtitle, status, loading, className }: Metr
         className
       )}
     >
-      <span className="flex items-start gap-1.5 text-xs leading-4 font-medium tracking-[0.06em] text-text-3 uppercase font-stretch-[90%]">
+      <span className="flex items-start gap-1.5 text-xs leading-4 font-medium text-text-2">
         <span
           aria-hidden="true"
           className={cn('mt-[5px] size-1.5 shrink-0 rounded-full', STATUS_DOT[status])}

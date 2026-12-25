@@ -25,9 +25,8 @@ import {
   choiceTile,
   FIELD_TOUCH,
   HINT,
-  INSET,
   MICRO,
-  RULE,
+  PAGE_STACK,
   SEG_GROUP,
   SELECT_CLASS,
   segItem,
@@ -84,9 +83,11 @@ import {
 } from '@/types/strategy_module'
 import { showToast } from '@/utils/toast'
 import { LegCard, type LegExpiryState, SignalLegCard } from './wizard/LegCards'
+import { StepGuide } from './wizard/StepGuide'
 import { StrikePickerDialog } from './wizard/StrikePickerDialog'
 import { TokenRevealDialog } from './wizard/TokenRevealDialog'
 import { UnderlyingSearchField } from './wizard/UnderlyingSearchField'
+import { STEP_IDS, type StepKey, wizardSteps } from './wizard/wizardSteps'
 
 // From 1280 the form sits in two columns: setup on the left, legs and risk on
 // the right. The Scheduler moves to the left column there, and stays last
@@ -507,17 +508,23 @@ export default function StrategyWizard({ editing }: StrategyWizardProps = {}) {
   const submitting = isEdit ? updateMutation.isPending : createMutation.isPending
   const pickerLeg = strikePickerLegIndex !== null ? legs[strikePickerLegIndex] : null
 
+  const steps = wizardSteps(isSignal)
+  const stepNumber = (key: StepKey): number => steps.findIndex((step) => step.key === key) + 1
+
   const kindPanel = (
     <StratPanel
-      title="Strategy kind"
+      id={STEP_IDS.kind}
+      step={stepNumber('kind')}
+      title="How it trades"
       meta={
         isEdit
-          ? 'Kind is locked after the strategy is created.'
-          : 'Pick how the strategy is driven. This cannot be changed later.'
+          ? 'This was chosen when the strategy was created and cannot be changed.'
+          : 'Choose whether every leg is entered together, or each leg waits for a TradingView alert, and what you trade. This cannot be changed later.'
       }
-      contentClassName="grid gap-4 md:max-xl:grid-cols-2"
+      contentClassName="grid gap-4 md:grid-cols-2"
     >
       <div className="grid grid-cols-1 content-start gap-2">
+        <p className={MICRO}>Entry style</p>
         {(['batch', 'signal'] as StrategyKind[]).map((option) => (
           <button
             key={option}
@@ -539,7 +546,8 @@ export default function StrategyWizard({ editing }: StrategyWizardProps = {}) {
         ))}
       </div>
 
-      <div className="flex min-w-0 flex-col">
+      <div className="flex min-w-0 flex-col gap-2">
+        <p className={MICRO}>Market</p>
         {/* Two across at every width; only the kind tiles carry a radio mark. */}
         <div className="grid grid-cols-2 gap-2">
           {UNIVERSE_TABS.map((option) => {
@@ -575,8 +583,10 @@ export default function StrategyWizard({ editing }: StrategyWizardProps = {}) {
 
   const directionPanel = isSignal && (
     <StratPanel
-      title="Direction filter"
-      meta="Restricts which signals the engine accepts. Long-only ignores short_entry / short_exit signals; short-only ignores the long ones. Both accepts all four."
+      id={STEP_IDS.direction}
+      step={stepNumber('direction')}
+      title="Which alerts to accept"
+      meta="Long only ignores the short alerts, short only ignores the long ones, and both accepts all four."
     >
       <div className={SEG_GROUP}>
         {(['both', 'long_only', 'short_only'] as StrategyDirection[]).map((option) => (
@@ -595,11 +605,13 @@ export default function StrategyWizard({ editing }: StrategyWizardProps = {}) {
 
   const timingsPanel = (
     <StratPanel
-      title="Index and Timings"
-      meta="Pick the underlying and (for intraday) entry/exit windows."
+      id={STEP_IDS.basics}
+      step={stepNumber('basics')}
+      title="Name, underlying and timing"
+      meta="Give the strategy a name, pick what it trades, and for intraday the time it enters and exits."
       contentClassName="flex flex-col gap-4"
     >
-      <div className="grid grid-cols-1 gap-4 md:max-xl:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Field label="Strategy name" htmlFor="strategy-name">
           <Input
             id="strategy-name"
@@ -674,8 +686,8 @@ export default function StrategyWizard({ editing }: StrategyWizardProps = {}) {
         )}
       </div>
 
-      <div className="grid grid-cols-2 gap-4 md:max-xl:grid-cols-3">
-        <Field label="Strategy type" className="col-span-2 md:max-xl:col-span-1">
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
+        <Field label="Holding" className="col-span-2 md:col-span-1">
           <div className={SEG_GROUP}>
             {(['intraday', 'positional'] as StrategyType[]).map((option) => (
               <button
@@ -684,7 +696,7 @@ export default function StrategyWizard({ editing }: StrategyWizardProps = {}) {
                 onClick={() => setStrategyType(option)}
                 className={segItem(strategyType === option)}
               >
-                {option}
+                {option === 'intraday' ? 'Intraday' : 'Positional'}
               </button>
             ))}
           </div>
@@ -720,7 +732,7 @@ export default function StrategyWizard({ editing }: StrategyWizardProps = {}) {
           : 'Positional strategies activate on signal and exit automatically at contract expiry.'}
       </Note>
 
-      <Field label="Product" htmlFor="product" className="md:max-xl:max-w-[calc((100%-2rem)/3)]">
+      <Field label="Product" htmlFor="product" className="md:max-w-[calc((100%-2rem)/3)]">
         <select
           id="product"
           value={product}
@@ -740,23 +752,25 @@ export default function StrategyWizard({ editing }: StrategyWizardProps = {}) {
 
   const legsPanel = (
     <StratPanel
-      title="Leg Builder"
-      meta={`Up to ${MAX_LEGS} legs. Add as many as you need; remove the rest.`}
+      id={STEP_IDS.legs}
+      step={stepNumber('legs')}
+      title="Legs"
+      meta={`Each leg is one contract the strategy buys or sells, with its own stop loss and target. Up to ${MAX_LEGS} legs.`}
       actions={
         <Button variant="outline" size={phone ? 'touch' : 'sm'} onClick={addLeg}>
           + Add leg
         </Button>
       }
-      contentClassName="py-0 xl:py-0"
+      contentClassName="flex flex-col gap-3"
     >
       {isSignal && (
-        <Note className="mt-3 text-xs leading-4 xl:mt-4">
+        <Note className="text-xs leading-4">
           Each leg reacts to long_entry / long_exit / short_entry / short_exit webhooks instead of
           being entered with the rest at start. The direction filter above decides which of the four
           the strategy accepts at all; each leg's Side narrows that further.
         </Note>
       )}
-      <div className="[&>section:last-child]:border-b-0">
+      <div className="flex flex-col gap-3">
         {legs.map((leg, index) =>
           isSignal ? (
             <SignalLegCard
@@ -788,12 +802,14 @@ export default function StrategyWizard({ editing }: StrategyWizardProps = {}) {
 
   const overallPanel = (
     <StratPanel
-      title="Overall Strategy Settings"
-      meta="Strategy-level risk applied across all legs. Evaluated against total MTM (realized + unrealized)."
+      id={STEP_IDS.risk}
+      step={stepNumber('risk')}
+      title="Risk for the whole strategy"
+      meta="Limits on the combined profit or loss of all legs, booked plus open. Leave a box empty to switch that limit off."
       contentClassName="flex flex-col gap-4"
     >
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <Field label="Overall SL (₹ MTM)" htmlFor="overall-sl">
+        <Field label="Stop loss for all legs (₹)" htmlFor="overall-sl">
           <Input
             id="overall-sl"
             type="number"
@@ -801,12 +817,14 @@ export default function StrategyWizard({ editing }: StrategyWizardProps = {}) {
             step={1}
             value={overallSl}
             onChange={(event) => setOverallSl(event.target.value)}
-            placeholder="empty = off"
+            placeholder="Off"
             className={cn('font-mono', FIELD_TOUCH)}
           />
-          <p className={HINT}>Enter as positive: applied as a negative threshold.</p>
+          <p className={HINT}>
+            Exit every leg once the combined loss reaches this amount. Type it as a positive number.
+          </p>
         </Field>
-        <Field label="Overall Target (₹ MTM)" htmlFor="overall-target">
+        <Field label="Target for all legs (₹)" htmlFor="overall-target">
           <Input
             id="overall-target"
             type="number"
@@ -814,7 +832,7 @@ export default function StrategyWizard({ editing }: StrategyWizardProps = {}) {
             step={1}
             value={overallTarget}
             onChange={(event) => setOverallTarget(event.target.value)}
-            placeholder="empty = off"
+            placeholder="Off"
             className={cn('font-mono', FIELD_TOUCH)}
           />
         </Field>
@@ -826,10 +844,13 @@ export default function StrategyWizard({ editing }: StrategyWizardProps = {}) {
             step={1}
             value={dailyLossLimit}
             onChange={(event) => setDailyLossLimit(event.target.value)}
-            placeholder="empty = off"
+            placeholder="Off"
             className={cn('font-mono', FIELD_TOUCH)}
           />
-          <p className={HINT}>Also entered as a positive amount.</p>
+          <p className={HINT}>
+            Stop the strategy for the day once its loss reaches this amount. Type it as a positive
+            number.
+          </p>
         </Field>
       </div>
 
@@ -841,7 +862,7 @@ export default function StrategyWizard({ editing }: StrategyWizardProps = {}) {
             onChange={(event) => setLockEnabled(event.target.checked)}
             className={CHECKBOX}
           />
-          Enable Lock-Profit
+          Lock in profit
         </label>
         {lockEnabled && (
           <div className="bg-raised border-line flex flex-col gap-3 rounded-md border p-3">
@@ -905,9 +926,12 @@ export default function StrategyWizard({ editing }: StrategyWizardProps = {}) {
           className={cn(CHECKBOX, 'mt-0.5')}
         />
         <span>
-          <span className="text-foreground block font-medium">Trail SL to entry price</span>
+          <span className="text-foreground block font-medium">
+            Move stops to entry after a stop loss
+          </span>
           <span className="text-text-2 block text-xs leading-4">
-            When ANY leg's SL fires, every other open leg's SL moves to its entry.
+            When any leg's stop loss is hit, the stop of every other open leg moves to its entry
+            price.
           </span>
         </span>
       </label>
@@ -916,7 +940,9 @@ export default function StrategyWizard({ editing }: StrategyWizardProps = {}) {
 
   const schedulerPanel = (
     <StratPanel
-      title="Scheduler"
+      id={STEP_IDS.schedule}
+      step={stepNumber('schedule')}
+      title="Schedule (optional)"
       meta={
         isSignal
           ? 'Optional scheduled start. Mon to Fri default. Times are interpreted in IST (Asia/Kolkata).'
@@ -1010,36 +1036,32 @@ export default function StrategyWizard({ editing }: StrategyWizardProps = {}) {
   )
 
   return (
-    <div data-page-flush className="flex min-w-0 flex-col">
+    <div data-page-flush className={PAGE_STACK}>
       <StratBand
         title={isEdit ? `Edit "${editing?.name}"` : 'New strategy'}
         description={
           isEdit
             ? 'Edits are committed immediately. The webhook token is preserved - rotate it from the Webhook tab if needed.'
-            : 'Configure legs and risk. Sandbox-only until you explicitly enable live mode on the detail page.'
+            : 'Fill in the steps from top to bottom, then save. A new strategy runs in Sandbox until you switch it to Live on its page.'
         }
       />
 
-      <div className="grid min-w-0 xl:grid-cols-[400px_minmax(0,1fr)]">
-        <div className={cn('flex min-w-0 flex-col xl:border-r xl:border-line', RULE)}>
+      <div className="grid min-w-0 gap-5 xl:grid-cols-[13rem_minmax(0,1fr)]">
+        {wide && <StepGuide steps={steps} />}
+        <div className="flex max-w-5xl min-w-0 flex-col gap-4 xl:gap-5">
           {kindPanel}
           {directionPanel}
           {timingsPanel}
-          {wide && schedulerPanel}
-        </div>
-        <div className="flex min-w-0 flex-col">
           {legsPanel}
           {overallPanel}
-          {!wide && schedulerPanel}
+          {schedulerPanel}
         </div>
       </div>
 
       {/* Pinned to the bottom of the screen, so Save never scrolls away from a long form. */}
       <div
         className={cn(
-          'bg-surface sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 mt-auto flex items-center justify-end gap-2 border-t border-line py-3 md:bottom-7 max-md:[&>*]:flex-1',
-          RULE,
-          INSET
+          'bg-surface/95 sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 mt-auto flex items-center justify-end gap-2 rounded-xl border border-line px-4 py-3 shadow-card backdrop-blur md:bottom-3 max-md:[&>*]:flex-1'
         )}
       >
         <Button

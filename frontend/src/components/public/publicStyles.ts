@@ -24,7 +24,7 @@ export const SECTION_Y = 'py-6 md:py-8 xl:py-12'
 
 /** Uppercase is styling only: the copy keeps its own casing. */
 export const MICRO =
-  'text-xs leading-4 font-medium tracking-[0.06em] uppercase font-stretch-[90%] text-text-3'
+  'text-xs leading-4 font-medium text-text-2'
 
 /** The page heading: Title large on phones, Display from tablets up. */
 export const DISPLAY =

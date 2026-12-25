@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { StrategyLeg } from '@/lib/strategyMath'
 import type { OptionData, OptionStrike } from '@/types/option-chain'
 import { BuilderOptionChain } from './BuilderOptionChain'
-import { heldLots } from './positionFigures'
+import { heldLots, removeContract, stepContractLots } from './positionFigures'
 
 function contract(symbol: string, ltp: number, delta: number): OptionData {
   return {
@@ -85,7 +85,8 @@ describe('BuilderOptionChain', () => {
       />
     )
     const atm = screen.getByTestId('chain-strike-25300')
-    expect(atm).toHaveTextContent('0.4694.05BS25,300121.20-0.54BS')
+    // Delta, call LTP and its buttons, the strike, IV (none sent here), then the put side.
+    expect(atm).toHaveTextContent('0.4694.05BS25,300--121.20-0.54BS')
     expect(atm.className).toContain('bg-brand-soft')
   })
 
@@ -157,5 +158,65 @@ describe('BuilderOptionChain', () => {
     expect(
       screen.getByText('No strikes are listed for 29DEC26. Choose another expiry above.')
     ).toBeInTheDocument()
+  })
+})
+
+describe('lots from the option chain', () => {
+  const legs = [
+    leg({ id: 'short', lots: 2 }),
+    leg({ id: 'closed', exitPrice: 80 }),
+    leg({ id: 'other', strike: 25_300 }),
+  ]
+
+  it('adds a lot to the newest open leg of the contract', () => {
+    const next = stepContractLots(legs, '29DEC26', 25_450, 'CE', 1)
+    expect(next.map((item) => [item.id, item.lots])).toEqual([
+      ['short', 3],
+      ['closed', 1],
+      ['other', 1],
+    ])
+  })
+
+  it('removes a leg brought to zero lots and leaves squared-off legs alone', () => {
+    const once = stepContractLots(legs, '29DEC26', 25_300, 'CE', -1)
+    expect(once.map((item) => item.id)).toEqual(['short', 'closed'])
+  })
+
+  it('changes nothing for a contract with no open leg', () => {
+    expect(stepContractLots(legs, '29DEC26', 25_250, 'PE', 1)).toBe(legs)
+  })
+
+  it('deletes every open leg of the contract but not a squared-off one', () => {
+    expect(removeContract(legs, '29DEC26', 25_450, 'CE').map((item) => item.id)).toEqual([
+      'closed',
+      'other',
+    ])
+  })
+
+  it('offers minus, plus and delete only on a contract that is held', () => {
+    const onStepLots = vi.fn()
+    const onRemove = vi.fn()
+    render(
+      <BuilderOptionChain
+        chain={chain}
+        expiry="29DEC26"
+        atmStrike={25_300}
+        legs={[leg({})]}
+        onAdd={vi.fn()}
+        onStepLots={onStepLots}
+        onRemove={onRemove}
+      />
+    )
+    expect(
+      screen.queryByRole('button', { name: 'Remove 25,300 CE 29DEC26' })
+    ).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'One lot more of 25,450 CE 29DEC26' }))
+    fireEvent.click(screen.getByRole('button', { name: 'One lot fewer of 25,450 CE 29DEC26' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove 25,450 CE 29DEC26' }))
+    expect(onStepLots.mock.calls).toEqual([
+      ['CE', 25_450, 1],
+      ['CE', 25_450, -1],
+    ])
+    expect(onRemove.mock.calls).toEqual([['CE', 25_450]])
   })
 })

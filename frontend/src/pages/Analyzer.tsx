@@ -59,7 +59,7 @@ interface AnalyzerData {
 }
 
 const MICRO =
-  'text-text-3 text-xs leading-4 font-medium tracking-[0.06em] whitespace-nowrap uppercase font-stretch-[90%]'
+  'text-text-2 text-xs leading-4 font-medium whitespace-nowrap'
 
 // One placeholder bar per column while requests load, sized like the column's usual content.
 const SKELETON_COLUMNS = [

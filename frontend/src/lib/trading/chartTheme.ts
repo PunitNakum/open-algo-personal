@@ -1,7 +1,7 @@
 /**
  * Bridges the app's shadcn CSS theme tokens into an openalgo-charts `ChartTheme`
  * so the canvas chrome (background, grid, axes, crosshair) matches whatever
- * theme the app is in: live light, live dark, or the analyzer petrol palette.
+ * theme the app is in: live light, live dark, or the analyzer palette.
  *
  * Tokens are oklch, which the canvas color parser doesn't read; we resolve each
  * to a plain rgb() string by painting it onto a 1×1 canvas and reading the pixel
@@ -241,8 +241,9 @@ export function applyChartDialogMetrics(root: HTMLElement): void {
 
 /** Volume-histogram color that reads well against the current theme. */
 export function volumeColor(mode: ThemeMode, appMode: AppMode): string {
-  if (isLightTheme(mode, appMode)) return '#d9d9de'
-  return appMode === 'analyzer' ? '#1b5361' : '#34343c'
+  if (isLightTheme(mode, appMode)) return '#d5dbe5'
+  // Live dark and Analyzer share the slate ground, so their volume matches.
+  return '#2a3850'
 }
 
 /** How far direction-coloured volume sinks towards the chart background. */

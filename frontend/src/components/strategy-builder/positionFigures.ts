@@ -62,3 +62,55 @@ export function heldLots(legs: StrategyLeg[], expiry: string): Map<string, numbe
   }
   return held
 }
+
+function holdsContract(
+  leg: StrategyLeg,
+  expiry: string,
+  strike: number,
+  optionType: 'CE' | 'PE'
+): boolean {
+  return (
+    !isLegClosed(leg) &&
+    leg.segment === 'OPTION' &&
+    leg.expiry === expiry &&
+    leg.strike === strike &&
+    leg.optionType === optionType
+  )
+}
+
+/**
+ * One lot more or fewer on the newest open leg of a contract, as the option
+ * chain's plus and minus buttons do. A leg brought to zero lots is removed, and
+ * a contract with no open leg is left as it is. Squared-off legs never change,
+ * because their P&L has happened.
+ */
+export function stepContractLots(
+  legs: StrategyLeg[],
+  expiry: string,
+  strike: number,
+  optionType: 'CE' | 'PE',
+  step: 1 | -1
+): StrategyLeg[] {
+  // A plain reverse scan: findLastIndex needs a newer lib target than ES2022.
+  let index = -1
+  for (let at = legs.length - 1; at >= 0; at -= 1) {
+    if (holdsContract(legs[at], expiry, strike, optionType)) {
+      index = at
+      break
+    }
+  }
+  if (index < 0) return legs
+  const lots = legs[index].lots + step
+  if (lots <= 0) return legs.filter((_, at) => at !== index)
+  return legs.map((leg, at) => (at === index ? { ...leg, lots } : leg))
+}
+
+/** Every open leg of a contract removed, as the option chain's delete button does. */
+export function removeContract(
+  legs: StrategyLeg[],
+  expiry: string,
+  strike: number,
+  optionType: 'CE' | 'PE'
+): StrategyLeg[] {
+  return legs.filter((leg) => !holdsContract(leg, expiry, strike, optionType))
+}

@@ -6,7 +6,7 @@
 
 /** A micro label: 12px, spaced capitals at 90% width, text-3. */
 export const MICRO =
-  'text-xs leading-4 font-medium tracking-[0.06em] uppercase font-stretch-[90%] text-text-3 whitespace-nowrap'
+  'text-xs leading-4 font-medium text-text-2 whitespace-nowrap'
 
 /** A panel hairline, dashed in Analyzer. Add the border side on the element. */
 export { RULE_LINE as RULE } from '@/lib/classes'

@@ -118,8 +118,8 @@ export const useThemeStore = create<ThemeStore>()(
             const savedMode = get().mode
             document.documentElement.classList.toggle('dark', savedMode === 'dark')
           } else {
-            // Analyzer has its own look, a petrol ground with a cyan accent,
-            // whatever light or dark the trader saved.
+            // Analyzer has its own look, the slate dark ground with a cyan
+            // accent, whatever light or dark the trader saved.
             document.documentElement.classList.add('analyzer')
           }
         }

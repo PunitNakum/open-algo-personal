@@ -327,7 +327,7 @@ export function HistoryTab({ runs, orders }: { runs: Run[]; orders: Order[] }) {
   }
 
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col gap-4 xl:gap-5">
       <StratPanel
         title="Strategy performance"
         meta={

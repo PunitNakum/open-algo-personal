@@ -185,7 +185,7 @@ export function ColumnReorderPanel({
 
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <h4 className="text-profit mb-2 text-xs font-medium tracking-[0.06em]">CALLS (CE)</h4>
+            <h4 className="text-profit mb-2 text-xs font-medium">CALLS (CE)</h4>
             <ScrollArea className="h-64 pr-2">
               <div className="space-y-1.5">
                 {ceColumns.map((key) => (
@@ -207,7 +207,7 @@ export function ColumnReorderPanel({
           </div>
 
           <div>
-            <h4 className="text-loss mb-2 text-xs font-medium tracking-[0.06em]">PUTS (PE)</h4>
+            <h4 className="text-loss mb-2 text-xs font-medium">PUTS (PE)</h4>
             <ScrollArea className="h-64 pr-2">
               <div className="space-y-1.5">
                 {peColumns.map((key) => (

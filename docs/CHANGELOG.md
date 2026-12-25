@@ -8,6 +8,53 @@ fix, live in [docs/releases](releases/).
 
 ## [Unreleased]
 
+### A cleaner look for every page
+
+- **Live light** is a cool slate-grey canvas with white cards, softer lines and
+  deep-navy text; **Live dark** is a slate-navy ground instead of near black.
+  Corners are a little rounder and cards carry a soft shadow.
+- **Analyzer (Sandbox)** drops the petrol ground and dashed lines. It uses the
+  slate dark ground with its cyan accent, and keeps the hatched strip along the
+  top edge and the ANALYZE badge, so a Sandbox screen still never passes for a
+  Live one. The /trading chart keeps its dotted grid in Analyzer for the same
+  reason.
+- **A new frame.** Each page sits in one rounded panel beside the side menu,
+  instead of being drawn edge to edge on hairlines. The side menu marks the
+  open page with a raised pill and has no borders, and the top bar and status
+  strip blend into the background.
+- **Cards instead of bands.** The Dashboard, Positions, Holdings, PnL Tracker,
+  Order Book, Trade Book and the Strategies pages (list, new strategy and a
+  strategy's tabs) lay out their figures, tables and sections as separate
+  cards with space between them. Dashboard shortcuts are cards with a tinted
+  icon.
+- **Plain labels.** Table headers, figure labels and section names are in
+  ordinary sentence case rather than small spaced capitals, and table rows are
+  a little taller.
+- **New strategy in numbered steps.** The form is one column of numbered
+  sections (how it trades, name and timing, legs, risk for the whole
+  strategy, schedule) with a step list beside it from 1280 px that jumps to
+  each. Every leg is its own card, Buy and Sell replace B and S, and the
+  per-leg exit rules use plain names: Stop loss, Target, Trail every and Move
+  stop by, with Off in an empty box. What is saved is unchanged.
+- **Strategy Builder and the run report, laid out in two columns.** On the
+  left, one card with two tabs. Option Chain opens on the ATM strike every
+  time it is shown, lists delta, open interest as bars, LTP and IV for calls
+  and puts, and switches to the ready-made strategies or the manual form.
+  Pointing at a contract shows B and S; for a contract already held it also
+  shows the lots with minus and plus, and a delete button. Positions lists the
+  legs (side, contract, expiry, lots, price) and, for a run, its position
+  book. What the legs receive or pay and the Save and Execute buttons stay
+  under both tabs. On the right, a summary (max profit and loss, breakevens, probability of profit,
+  risk to reward, total P&L, margin, net credit and the Greeks) over the chart
+  and the What-If sliders. The page now scrolls as a whole instead of fitting
+  the window, so nothing is cut off; below 1024 px it is one column. The
+  What-If descriptions are written out in full, and the page says in one
+  sentence what a run report shows.
+- Other pages keep their current layout inside the new frame and move to cards
+  in later changes.
+- Unchanged: profit, loss, buy and sell colours, the chart series, the
+  Magenta, Violet and Ink accents, and the /trading terminal's layout.
+
 ### Dashboard charts in the assistant's answers
 
 A view the assistant draws can now be a whole dashboard: headline numbers,

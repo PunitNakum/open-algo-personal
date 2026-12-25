@@ -47,7 +47,7 @@ const DETAIL_LABEL = 'text-xs leading-4 text-text-3'
 
 const HOURS = cn('border-line px-3 py-2', RULE)
 
-const HOURS_LABEL = 'text-xs leading-4 tracking-[0.06em] text-text-3 uppercase font-stretch-[90%]'
+const HOURS_LABEL = 'text-xs leading-4 text-text-2'
 
 const HOURS_VALUE = 'font-mono text-lg leading-7 text-foreground'
 

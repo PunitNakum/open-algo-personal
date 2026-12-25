@@ -543,7 +543,7 @@ export function TradesTab({
       : [...reconciled.localOnly, ...historicalTrades]
 
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col gap-4 xl:gap-5">
       {runId === null ? (
         <BookNotice>
           Broker tradebook was not requested because no strategy run is available. Showing recorded

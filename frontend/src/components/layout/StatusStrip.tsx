@@ -46,8 +46,7 @@ export function StatusStrip({ className, showVersion = false }: StatusStripProps
   return (
     <footer
       className={cn(
-        'flex h-7 shrink-0 items-center gap-3 overflow-hidden border-t border-line bg-canvas px-3 font-mono text-xs leading-4 whitespace-nowrap text-text-3',
-        '[--tw-border-style:var(--rule-style)]',
+        'flex h-7 shrink-0 items-center gap-3 overflow-hidden bg-canvas px-4 font-mono text-xs leading-4 whitespace-nowrap text-text-3',
         className
       )}
     >

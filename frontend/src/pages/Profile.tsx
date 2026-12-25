@@ -133,7 +133,7 @@ const ACCENT_COLORS: {
     value: 'ink',
     label: 'Ink',
     color: 'bg-ink',
-    hex: { light: '#0F0F0F', dark: '#F3F3F3', analyzer: '#E6F7FA' },
+    hex: { light: '#0F172A', dark: '#E6EBF3', analyzer: '#E6EBF3' },
   },
 ]
 
@@ -175,7 +175,7 @@ const PAD = 'px-(--card-pad)'
 // Issue and warning lines line up with the path, past the 16 icon and its 12 gap.
 const STRIP = 'pr-(--card-pad) pl-[calc(var(--card-pad)+28px)]'
 const MICRO =
-  'text-text-3 text-xs leading-4 font-medium tracking-[0.06em] uppercase font-stretch-[90%]'
+  'text-text-2 text-xs leading-4 font-medium'
 
 // Controls are 36 on desktop and tablet, 44 on a phone.
 const FIELD = 'h-11 md:h-9'
@@ -1906,7 +1906,7 @@ export default function ProfilePage() {
               <CardContent className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                 <CardDescription className="font-medium text-foreground">
                   {isAnalyzerMode
-                    ? 'Analyzer Mode (petrol and cyan)'
+                    ? 'Analyzer Mode (slate with a cyan accent)'
                     : `${mode.charAt(0).toUpperCase() + mode.slice(1)} Mode with ${color.charAt(0).toUpperCase() + color.slice(1)} accent`}
                 </CardDescription>
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
@@ -2088,8 +2088,8 @@ export default function ProfilePage() {
                 </p>
                 <p>
                   <strong className={HELP_LEAD}>Analyzer Mode:</strong> When in sandbox/analyzer
-                  mode, a distinct petrol and cyan theme with dashed lines is applied automatically
-                  to clearly indicate you are not trading with real funds.
+                  mode, a cyan accent, a striped strip along the top and the ANALYZE badge are
+                  applied automatically to clearly indicate you are not trading with real funds.
                 </p>
               </CardContent>
             </Card>

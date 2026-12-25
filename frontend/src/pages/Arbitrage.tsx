@@ -510,7 +510,7 @@ export default function Arbitrage() {
         <div
           className={`flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line py-2 ${INSET} ${RULE}`}
         >
-          <h2 className="text-xs leading-4 font-medium tracking-[0.06em] text-text-2 uppercase font-stretch-[90%]">
+          <h2 className="text-xs leading-4 font-medium text-text-2">
             Filters
           </h2>
           {filterControls}

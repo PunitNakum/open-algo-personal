@@ -13,7 +13,7 @@ import {
 import { type ReactNode, useCallback, useEffect, useInsertionEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { BookBand, StatCell, StatStrip } from '@/components/books-a/BookParts'
-import { MISSING, RULE } from '@/components/books-a/bookStyles'
+import { MISSING, PAGE_STACK, SURFACE_CARD } from '@/components/books-a/bookStyles'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -84,16 +84,14 @@ function QuickAccessTile({
   }
 }) {
   const className = cn(
-    'group relative flex min-h-14 items-center gap-3 border-b border-line px-3 py-2 transition-colors duration-120 hover:bg-raised focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none',
-    'md:min-h-34 md:flex-col md:items-start md:justify-start md:border-r md:p-3 xl:p-4',
-    // The tile grid's lines dash in Analyzer from 768; on a phone the tiles
-    // are list rows, whose lines stay solid.
-    'md:[--tw-border-style:var(--rule-style)]'
+    SURFACE_CARD,
+    'group relative flex min-h-14 items-center gap-3 px-4 py-3 transition-[border-color,box-shadow] duration-120 hover:border-line-strong hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none',
+    'md:min-h-34 md:flex-col md:items-start md:justify-start md:p-4 xl:p-5'
   )
   const content = (
     <>
-      <span className="bg-raised flex size-10 shrink-0 items-center justify-center rounded-md border border-line md:size-9">
-        <card.icon aria-hidden="true" className="text-text-2 size-5 md:size-4" />
+      <span className="bg-brand-soft flex size-10 shrink-0 items-center justify-center rounded-lg">
+        <card.icon aria-hidden="true" className="text-brand size-5" />
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5 md:mt-1">
         <h3 className="text-foreground text-sm leading-5 font-medium md:font-semibold">
@@ -424,7 +422,7 @@ export default function Dashboard() {
     : [balance, unrealized, realized, collateral, utilised]
 
   return (
-    <div data-page-flush className="flex min-w-0 flex-col">
+    <div data-page-flush className={PAGE_STACK}>
       <BookBand
         title="Trading Dashboard"
         description="Overview of your trading account and market positions"
@@ -444,12 +442,12 @@ export default function Dashboard() {
         }
       />
 
-      {/* Funds: one strip on hairlines. */}
+      {/* Funds: one card per figure. */}
       <StatStrip className="grid-cols-2 md:grid-cols-6 lg:grid-cols-5">{funds}</StatStrip>
 
       {/* Error Alert */}
       {error && (
-        <div className={cn('bg-surface border-b border-line px-3 py-3 xl:px-4', RULE)}>
+        <div>
           <Alert variant="destructive">
             <CircleAlert />
             <AlertDescription>{error}</AlertDescription>
@@ -458,22 +456,17 @@ export default function Dashboard() {
       )}
 
       {/* Quick Access Tools */}
-      <section aria-labelledby="quick-access-heading" className="bg-surface">
+      <section aria-labelledby="quick-access-heading" className="flex flex-col gap-3">
         <h2
           id="quick-access-heading"
-          className={cn(
-            'text-foreground flex min-h-10 items-center border-b border-line px-3 text-sm leading-5 font-semibold max-md:min-h-11 max-md:text-base xl:px-4',
-            RULE
-          )}
+          className="text-foreground text-base leading-6 font-semibold tracking-tight"
         >
           Quick Access
         </h2>
-        <div className="overflow-hidden">
-          <div className="-mr-px grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3">
-            {quickAccessCards.map((card) => (
-              <QuickAccessTile key={card.href} card={card} />
-            ))}
-          </div>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3 xl:gap-4">
+          {quickAccessCards.map((card) => (
+            <QuickAccessTile key={card.href} card={card} />
+          ))}
         </div>
       </section>
     </div>

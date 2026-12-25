@@ -454,7 +454,7 @@ export function DrawingStyleBar({
 
       {open === 'more' && (
         <div className={cn(panel, 'left-auto right-0 w-48 p-[3px]')}>
-          <div className="h-6 truncate px-2 text-xs font-medium uppercase leading-6 tracking-[0.06em] text-text-3 font-stretch-[90%] @xl:hidden">
+          <div className="h-6 truncate px-2 text-xs font-medium leading-6 text-text-2 @xl:hidden">
             {sel.name}
           </div>
           {sel.fill && (

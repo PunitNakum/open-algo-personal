@@ -3,18 +3,17 @@ import { Link, useLocation } from 'react-router'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { isOffsite, type NavItem, navSection } from '@/config/navigation'
 import { useNavGroups } from '@/hooks/useNavGroups'
-import { RULE } from '@/lib/classes'
 import { tools } from '@/lib/tools'
 import { cn } from '@/lib/utils'
 import { BrandMark } from './BrandMark'
 import { NavEntryLink } from './NavEntryLink'
 import { TOOL_HREFS } from './navPlace'
 
-// Rows are 36 on tablets, where the rail is tapped, and 28 from 1280.
+// Rows are 36 high: a pill with room around its label, tapped or clicked.
 const ROW =
-  'flex h-9 items-center gap-3 rounded-md text-sm transition-colors duration-120 ease-out outline-ring focus-visible:outline-2 focus-visible:-outline-offset-2 motion-reduce:transition-none xl:h-7'
-// On the canvas ground a hovered control takes the surface, one step up.
-const IDLE = 'text-text-2 hover:bg-surface hover:text-foreground'
+  'flex h-9 items-center gap-3 rounded-lg text-sm transition-colors duration-120 ease-out outline-ring focus-visible:outline-2 focus-visible:-outline-offset-2 motion-reduce:transition-none'
+// On the canvas ground a hovered control takes a tint of the surface.
+const IDLE = 'text-text-2 hover:bg-surface/70 hover:text-foreground'
 
 function RailItem({
   item,
@@ -35,10 +34,13 @@ function RailItem({
       className={cn(
         ROW,
         expanded ? 'px-2' : 'justify-center',
-        current ? 'bg-pressed font-medium text-foreground' : IDLE
+        current ? 'bg-surface font-medium text-foreground shadow-card' : IDLE
       )}
     >
-      <item.icon aria-hidden="true" className="size-4 shrink-0" />
+      <item.icon
+        aria-hidden="true"
+        className={cn('size-4 shrink-0', current && 'text-brand')}
+      />
       {expanded && <span className="min-w-0 flex-1 truncate">{item.label}</span>}
       {expanded && item.href === '/tools' && (
         <span aria-hidden="true" className="font-mono text-xs text-text-3">
@@ -52,8 +54,7 @@ function RailItem({
   )
 
   return (
-    <li className="relative px-2">
-      {current && <span aria-hidden="true" className="absolute inset-y-0 left-0 w-0.5 bg-brand" />}
+    <li className="relative px-3">
       {expanded ? (
         link
       ) : (
@@ -76,7 +77,7 @@ interface SideRailProps {
 /**
  * The default navigation from 768 up: every destination of the navbar and the
  * profile menu in seven groups. The page a sub-page belongs to is drawn as the
- * current place (pressed ground, accent rule at the left edge).
+ * current place: a raised pill with its icon in the accent.
  */
 export function SideRail({ expanded, onToggle, className }: SideRailProps) {
   const { pathname } = useLocation()
@@ -109,17 +110,15 @@ export function SideRail({ expanded, onToggle, className }: SideRailProps) {
       aria-label="Main"
       data-state={expanded ? 'expanded' : 'collapsed'}
       className={cn(
-        'flex shrink-0 flex-col border-r border-line bg-canvas',
-        RULE,
-        expanded ? 'w-60' : 'w-14',
+        'flex shrink-0 flex-col bg-canvas',
+        expanded ? 'w-60' : 'w-16',
         className
       )}
     >
       <div
         className={cn(
-          'flex h-12 shrink-0 items-center border-b border-line',
-          RULE,
-          expanded ? 'px-4' : 'justify-center'
+          'flex h-14 shrink-0 items-center',
+          expanded ? 'px-5' : 'justify-center'
         )}
       >
         <Link
@@ -130,24 +129,24 @@ export function SideRail({ expanded, onToggle, className }: SideRailProps) {
         </Link>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1 [scrollbar-width:thin]">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-2 [scrollbar-width:thin]">
         {groups.map((group, index) => (
           <div key={group.label}>
             {expanded ? (
               <p
                 aria-hidden="true"
-                className="h-6 px-4 pt-2 text-xs leading-4 font-medium tracking-[0.06em] whitespace-nowrap text-text-3 uppercase font-stretch-[90%]"
+                className="px-6 pt-4 pb-1 text-xs leading-4 font-medium whitespace-nowrap text-text-3"
               >
                 {group.label}
               </p>
             ) : (
               index > 0 && (
-                <div aria-hidden="true" className="flex h-2 items-center justify-center">
+                <div aria-hidden="true" className="flex h-4 items-center justify-center">
                   <div className="h-px w-6 bg-line" />
                 </div>
               )
             )}
-            <ul aria-label={group.label}>
+            <ul aria-label={group.label} className="flex flex-col gap-0.5">
               {group.items.map((item) => (
                 <RailItem
                   key={item.href}
@@ -162,7 +161,7 @@ export function SideRail({ expanded, onToggle, className }: SideRailProps) {
         ))}
       </div>
 
-      <div className={cn('flex h-10 shrink-0 items-center border-t border-line px-2', RULE)}>
+      <div className="flex h-12 shrink-0 items-center px-3">
         {expanded ? (
           toggle
         ) : (

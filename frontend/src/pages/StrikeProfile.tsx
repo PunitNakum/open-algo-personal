@@ -378,7 +378,7 @@ function ProfilePane({
 
       {/* Readouts */}
       <div
-        className={`flex flex-wrap items-baseline gap-x-4 gap-y-1 border-b border-line py-2 text-xs leading-4 font-medium tracking-[0.06em] text-text-2 uppercase font-stretch-[90%] ${INSET} ${RULE}`}
+        className={`flex flex-wrap items-baseline gap-x-4 gap-y-1 border-b border-line py-2 text-xs leading-4 font-medium text-text-2 ${INSET} ${RULE}`}
       >
         <span>
           Net {label}{' '}
@@ -448,7 +448,7 @@ function ProfilePane({
               <tr>
                 <th
                   scope="col"
-                  className={`sticky top-0 left-0 z-30 border-b border-line bg-raised py-2 pr-1 pl-3 text-left font-sans text-xs font-medium tracking-[0.06em] text-text-3 uppercase font-stretch-[90%] md:pr-2 xl:pl-4 ${RULE}`}
+                  className={`sticky top-0 left-0 z-30 border-b border-line bg-raised py-2 pr-1 pl-3 text-left font-sans text-xs font-medium text-text-2 md:pr-2 xl:pl-4 ${RULE}`}
                 >
                   Strike
                 </th>

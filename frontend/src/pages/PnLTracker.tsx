@@ -26,7 +26,14 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { fetchCSRFToken } from '@/api/client'
 import { BookBand, StatCell, StatStrip } from '@/components/books-a/BookParts'
-import { BAND_BUTTON, MISSING, RULE, signTone } from '@/components/books-a/bookStyles'
+import {
+  BAND_BUTTON,
+  MISSING,
+  PAGE_STACK,
+  RULE,
+  SURFACE_CARD,
+  signTone,
+} from '@/components/books-a/bookStyles'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/page-loader'
 import { buildChartTheme } from '@/lib/trading/chartTheme'
@@ -429,7 +436,7 @@ export default function PnLTracker() {
     value === undefined ? MISSING : formatCurrency(value)
 
   return (
-    <div data-page-flush className="flex min-w-0 flex-col">
+    <div data-page-flush className={PAGE_STACK}>
       <BookBand
         title="PnL Tracker"
         description="Monitor your intraday profit and loss"
@@ -476,7 +483,7 @@ export default function PnLTracker() {
       />
 
       {/* Screenshot Container */}
-      <div ref={screenshotContainerRef} className="bg-surface flex min-w-0 flex-col">
+      <div ref={screenshotContainerRef} className="bg-surface flex min-w-0 flex-col gap-4 xl:gap-5">
         {/* Metrics: Current MTM leads. Below 1024 it takes the first row, so
             the three after it have room for six-figure amounts. */}
         <StatStrip className="grid-cols-3 lg:grid-cols-[minmax(0,4fr)_repeat(3,minmax(0,3fr))]">
@@ -521,7 +528,10 @@ export default function PnLTracker() {
         </StatStrip>
 
         {/* Chart Container */}
-        <section aria-labelledby="pnl-curve-heading" className="flex min-w-0 flex-col">
+        <section
+          aria-labelledby="pnl-curve-heading"
+          className={cn(SURFACE_CARD, 'flex min-w-0 flex-col overflow-hidden')}
+        >
           <div
             className={cn(
               'flex flex-wrap items-center justify-between gap-2 border-b border-line px-3 py-2 xl:px-4',

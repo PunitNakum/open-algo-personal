@@ -28,7 +28,7 @@ export { RULE_LINE as RULE } from '@/lib/classes'
 
 /** The micro label: section headings and field labels in a dense form. */
 export const MICRO =
-  'text-xs leading-4 font-medium uppercase tracking-[0.06em] font-stretch-[90%] text-text-3'
+  'text-xs leading-4 font-medium text-text-2'
 
 /** A panel's name in its header band. */
 export const TITLE = 'shrink-0 text-sm font-medium text-foreground'

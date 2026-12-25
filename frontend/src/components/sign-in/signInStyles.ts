@@ -31,7 +31,7 @@ export const CAPTION = 'text-xs leading-4 text-text-2'
 
 /** Uppercase is styling only: the copy keeps its own casing. */
 export const MICRO =
-  'text-xs leading-4 font-medium tracking-[0.06em] uppercase font-stretch-[90%] text-text-3'
+  'text-xs leading-4 font-medium text-text-2'
 
 /** A field on a calm form: 36 from 1024, 44 on touch widths. */
 export const FIELD = 'h-11 lg:h-9'

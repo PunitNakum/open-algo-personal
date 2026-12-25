@@ -176,7 +176,7 @@ const ROW =
   'h-8 gap-2 rounded-sm py-0 pl-1.5 pr-2 text-sm text-foreground focus:bg-pressed focus:text-foreground'
 const ROW_ON = 'bg-brand-soft text-brand focus:bg-brand-soft focus:text-brand'
 const HEAD =
-  'flex h-7 items-center px-2 text-xs font-medium uppercase tracking-[0.06em] font-stretch-[90%] text-text-3'
+  'flex h-7 items-center px-2 text-xs font-medium text-text-2'
 const NOTE = 'px-2 pb-2 pt-1.5 text-xs text-text-3'
 const CHORD = 'min-w-10 shrink-0 text-right font-mono text-xs tabular-nums text-text-3'
 const CHORD_ON = 'text-brand'

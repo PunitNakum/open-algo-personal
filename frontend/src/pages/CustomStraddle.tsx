@@ -855,7 +855,7 @@ export default function CustomStraddle() {
             <table className="w-full text-sm">
               <thead className="sticky top-0 z-10 bg-raised">
                 <tr
-                  className={`border-b border-line text-left text-xs font-medium tracking-[0.06em] text-text-3 uppercase font-stretch-[90%] [&>th]:h-8 [&>th]:px-2 [&>th]:font-medium [&>th:first-child]:pl-3 xl:[&>th:first-child]:pl-4 [&>th:last-child]:pr-3 xl:[&>th:last-child]:pr-4 ${RULE}`}
+                  className={`border-b border-line text-left text-xs font-medium text-text-2 [&>th]:h-8 [&>th]:px-2 [&>th]:font-medium [&>th:first-child]:pl-3 xl:[&>th:first-child]:pl-4 [&>th:last-child]:pr-3 xl:[&>th:last-child]:pr-4 ${RULE}`}
                 >
                   <th>Time</th>
                   <th>Type</th>

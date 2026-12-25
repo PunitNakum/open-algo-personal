@@ -74,7 +74,7 @@ function LegRiskPhoneRow({ leg }: { leg: Leg }) {
 export function RiskTab({ strategy }: { strategy: Strategy }) {
   const phone = useMediaQuery(PHONE_QUERY)
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col gap-4 xl:gap-5">
       <StratPanel
         title="Strategy-level risk"
         meta="Overall SL and Overall Target trigger exits from LTP-based MTM. MARKET orders fill at the available bid/ask, so final realized P&L can differ from the trigger value."

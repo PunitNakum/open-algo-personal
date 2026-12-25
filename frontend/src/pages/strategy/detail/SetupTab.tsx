@@ -156,7 +156,7 @@ export function SetupTab({ strategy }: { strategy: Strategy }) {
   // From 1280 the setup and the scheduler stack on the left and the legs table
   // takes the right, in the order a reader meets them below 1280.
   return (
-    <div className="grid min-w-0 xl:grid-cols-2 xl:grid-rows-[auto_1fr]">
+    <div className="grid min-w-0 gap-4 xl:grid-cols-2 xl:grid-rows-[auto_1fr] xl:gap-5">
       <StratPanel
         className="xl:col-start-1 xl:row-start-1"
         title="Strategy setup"

@@ -10,7 +10,7 @@ export { RULE }
 
 /** The micro label: 12 caps in text-3, as table heads draw it. */
 export const MICRO =
-  'text-text-3 text-xs leading-4 font-medium tracking-[0.06em] uppercase font-stretch-[90%]'
+  'text-text-2 text-xs leading-4 font-medium'
 
 /** Inset of a panel's content: 12 on touch widths, 16 on desktop. */
 export { INSET }

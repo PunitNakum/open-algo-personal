@@ -14,15 +14,16 @@ import {
 import {
   FILTER_GROUP_LABEL,
   MISSING,
+  PAGE_STACK,
   PHONE_TOOL,
   PIN_SYMBOL,
   PINNED_CELL,
   PINNED_HEAD,
   REFLOW_ROW,
-  RULE,
   SKELETON_REFLOW_ROW,
   SORT_BAR_HIDE,
   SORT_BAR_ROW,
+  SURFACE_CARD,
   sideVariant,
   TABLET_TOOL,
 } from '@/components/books-b/bookStyles'
@@ -314,14 +315,9 @@ export default function TradeBook() {
   const count = (value: number) => (isLoading || error ? MISSING : value)
 
   return (
-    <div data-page-flush className="flex min-w-0 flex-col">
+    <div data-page-flush className={PAGE_STACK}>
       {/* Header */}
-      <div
-        className={cn(
-          'bg-surface flex min-h-14 items-center gap-3 border-b border-line pr-1.5 pl-3 md:pr-3 xl:px-4',
-          RULE
-        )}
-      >
+      <div className="flex min-h-12 items-center gap-3">
         {/* The top bar carries the title; the h1 stays for assistive technology. */}
         <h1 className="sr-only">Trade Book</h1>
         <p className="text-text-2 min-w-0 flex-1 truncate text-sm leading-5">
@@ -442,116 +438,120 @@ export default function TradeBook() {
       />
 
       {/* Trades Table */}
-      <Table className="max-md:block">
-        <TableHeader className="max-md:block">
-          <TableRow className={SORT_BAR_ROW}>
-            <SortHead
-              label="Symbol"
-              {...sortProps('symbol')}
-              className={cn('md:w-32', PIN_SYMBOL, PINNED_HEAD)}
-            />
-            <TableHead className={cn('w-[72px]', SORT_BAR_HIDE)}>Exchange</TableHead>
-            {!isCrypto && <TableHead className={cn('w-16', SORT_BAR_HIDE)}>Product</TableHead>}
-            <SortHead label="Action" {...sortProps('action')} className="w-[72px]" />
-            <TableHead className={cn('w-20 text-right', SORT_BAR_HIDE)}>Qty</TableHead>
-            <TableHead className={cn('w-28 text-right', SORT_BAR_HIDE)}>Price</TableHead>
-            <TableHead className={cn('w-[136px] text-right', SORT_BAR_HIDE)}>Trade Value</TableHead>
-            <TableHead className={cn('w-32', SORT_BAR_HIDE)}>Order ID</TableHead>
-            <SortHead label="Time" {...sortProps('timestamp')} className="w-[104px]" />
-          </TableRow>
-        </TableHeader>
-        <TableBody className="max-md:block">
-          {isLoading ? (
-            <SkeletonRows
-              rows={8}
-              rowClassName={SKELETON_REFLOW_ROW}
-              blockClassName="h-3"
-              widths={[
-                'w-28',
-                'w-9',
-                ...(isCrypto ? [] : ['w-9']),
-                'w-9',
-                'w-8',
-                'w-16',
-                'w-20',
-                'w-24',
-                'w-16',
-              ]}
-            />
-          ) : error ? (
-            <StateRow colSpan={columnCount}>
-              <BookError message={error} />
-            </StateRow>
-          ) : sortedAndFilteredTrades.length === 0 ? (
-            <StateRow colSpan={columnCount}>
-              {hasActiveFilters ? (
-                <EmptyState
-                  icon={Funnel}
-                  title="No trades match your filters"
-                  titleAs="p"
-                  action={
-                    <Button variant="ghost" size="sm" onClick={clearFilters}>
-                      Clear Filters
-                    </Button>
-                  }
-                />
-              ) : (
-                <EmptyState icon={Inbox} title="No trades today" titleAs="p" />
-              )}
-            </StateRow>
-          ) : (
-            keyedRows(sortedAndFilteredTrades, (t) => `${t.orderid}-${t.timestamp}`).map(
-              ({ key, row: trade }) => (
-                <TableRow key={key} className={cn('group/row', ROW)}>
-                  <TableCell
-                    className={cn('font-medium', PIN_SYMBOL, PINNED_CELL, 'max-md:order-[1]')}
-                  >
-                    <ChartSymbolLink
-                      symbol={trade.symbol}
-                      exchange={trade.exchange}
-                      className="font-mono"
-                    />
-                  </TableCell>
-                  <TableCell className="max-md:order-[5]">
-                    <Badge variant="secondary" className="font-mono">
-                      {trade.exchange}
-                    </Badge>
-                  </TableCell>
-                  {!isCrypto && (
-                    <TableCell className="max-md:order-[6]">
+      <div className={cn(SURFACE_CARD, 'overflow-hidden')}>
+        <Table className="max-md:block">
+          <TableHeader className="max-md:block">
+            <TableRow className={SORT_BAR_ROW}>
+              <SortHead
+                label="Symbol"
+                {...sortProps('symbol')}
+                className={cn('md:w-32', PIN_SYMBOL, PINNED_HEAD)}
+              />
+              <TableHead className={cn('w-[72px]', SORT_BAR_HIDE)}>Exchange</TableHead>
+              {!isCrypto && <TableHead className={cn('w-16', SORT_BAR_HIDE)}>Product</TableHead>}
+              <SortHead label="Action" {...sortProps('action')} className="w-[72px]" />
+              <TableHead className={cn('w-20 text-right', SORT_BAR_HIDE)}>Qty</TableHead>
+              <TableHead className={cn('w-28 text-right', SORT_BAR_HIDE)}>Price</TableHead>
+              <TableHead className={cn('w-[136px] text-right', SORT_BAR_HIDE)}>
+                Trade Value
+              </TableHead>
+              <TableHead className={cn('w-32', SORT_BAR_HIDE)}>Order ID</TableHead>
+              <SortHead label="Time" {...sortProps('timestamp')} className="w-[104px]" />
+            </TableRow>
+          </TableHeader>
+          <TableBody className="max-md:block">
+            {isLoading ? (
+              <SkeletonRows
+                rows={8}
+                rowClassName={SKELETON_REFLOW_ROW}
+                blockClassName="h-3"
+                widths={[
+                  'w-28',
+                  'w-9',
+                  ...(isCrypto ? [] : ['w-9']),
+                  'w-9',
+                  'w-8',
+                  'w-16',
+                  'w-20',
+                  'w-24',
+                  'w-16',
+                ]}
+              />
+            ) : error ? (
+              <StateRow colSpan={columnCount}>
+                <BookError message={error} />
+              </StateRow>
+            ) : sortedAndFilteredTrades.length === 0 ? (
+              <StateRow colSpan={columnCount}>
+                {hasActiveFilters ? (
+                  <EmptyState
+                    icon={Funnel}
+                    title="No trades match your filters"
+                    titleAs="p"
+                    action={
+                      <Button variant="ghost" size="sm" onClick={clearFilters}>
+                        Clear Filters
+                      </Button>
+                    }
+                  />
+                ) : (
+                  <EmptyState icon={Inbox} title="No trades today" titleAs="p" />
+                )}
+              </StateRow>
+            ) : (
+              keyedRows(sortedAndFilteredTrades, (t) => `${t.orderid}-${t.timestamp}`).map(
+                ({ key, row: trade }) => (
+                  <TableRow key={key} className={cn('group/row', ROW)}>
+                    <TableCell
+                      className={cn('font-medium', PIN_SYMBOL, PINNED_CELL, 'max-md:order-[1]')}
+                    >
+                      <ChartSymbolLink
+                        symbol={trade.symbol}
+                        exchange={trade.exchange}
+                        className="font-mono"
+                      />
+                    </TableCell>
+                    <TableCell className="max-md:order-[5]">
                       <Badge variant="secondary" className="font-mono">
-                        {trade.product}
+                        {trade.exchange}
                       </Badge>
                     </TableCell>
-                  )}
-                  <TableCell className="max-md:order-[2]">
-                    <Badge variant={sideVariant(trade.action)} className="font-mono">
-                      {trade.action}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="text-right font-mono tabular-nums max-md:order-[7]">
-                    <PhoneLabel>Qty</PhoneLabel>
-                    {trade.quantity}
-                  </TableCell>
-                  <TableCell className="text-right font-mono tabular-nums max-md:order-[8] max-md:ml-auto">
-                    <PhoneLabel>Price</PhoneLabel>
-                    {formatCurrency(trade.average_price)}
-                  </TableCell>
-                  <TableCell className="text-right font-mono tabular-nums max-md:order-[3] max-md:ml-auto max-md:font-medium">
-                    {formatCurrency(trade.trade_value)}
-                  </TableCell>
-                  <TableCell className="text-text-2 font-mono text-xs max-md:order-[10]">
-                    {trade.orderid}
-                  </TableCell>
-                  <TableCell className="text-text-2 font-mono text-xs max-md:order-[11] max-md:ml-auto">
-                    {formatTime(trade.timestamp)}
-                  </TableCell>
-                </TableRow>
+                    {!isCrypto && (
+                      <TableCell className="max-md:order-[6]">
+                        <Badge variant="secondary" className="font-mono">
+                          {trade.product}
+                        </Badge>
+                      </TableCell>
+                    )}
+                    <TableCell className="max-md:order-[2]">
+                      <Badge variant={sideVariant(trade.action)} className="font-mono">
+                        {trade.action}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-right font-mono tabular-nums max-md:order-[7]">
+                      <PhoneLabel>Qty</PhoneLabel>
+                      {trade.quantity}
+                    </TableCell>
+                    <TableCell className="text-right font-mono tabular-nums max-md:order-[8] max-md:ml-auto">
+                      <PhoneLabel>Price</PhoneLabel>
+                      {formatCurrency(trade.average_price)}
+                    </TableCell>
+                    <TableCell className="text-right font-mono tabular-nums max-md:order-[3] max-md:ml-auto max-md:font-medium">
+                      {formatCurrency(trade.trade_value)}
+                    </TableCell>
+                    <TableCell className="text-text-2 font-mono text-xs max-md:order-[10]">
+                      {trade.orderid}
+                    </TableCell>
+                    <TableCell className="text-text-2 font-mono text-xs max-md:order-[11] max-md:ml-auto">
+                      {formatTime(trade.timestamp)}
+                    </TableCell>
+                  </TableRow>
+                )
               )
-            )
-          )}
-        </TableBody>
-      </Table>
+            )}
+          </TableBody>
+        </Table>
+      </div>
     </div>
   )
 }

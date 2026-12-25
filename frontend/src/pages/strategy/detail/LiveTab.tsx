@@ -339,7 +339,7 @@ export function LiveTab({
     : [realizedMetric, unrealizedMetric, totalMetric]
 
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col gap-4 xl:gap-5">
       <StratPanel
         title="Live P&L"
         meta={

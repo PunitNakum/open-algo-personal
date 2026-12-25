@@ -151,7 +151,7 @@ function DropdownMenuLabel({
       data-slot="dropdown-menu-label"
       data-inset={inset}
       className={cn(
-        'text-text-3 px-2 py-1.5 text-xs font-medium tracking-[0.06em] uppercase font-stretch-[90%] data-[inset]:pl-8',
+        'text-text-2 px-2 py-1.5 text-xs font-medium data-[inset]:pl-8',
         className
       )}
       {...props}

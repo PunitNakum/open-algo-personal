@@ -28,7 +28,7 @@ export const CODE_TAG =
   'inline-flex shrink-0 items-center rounded-sm bg-raised px-1 font-mono text-xs leading-4 text-text-2'
 
 /** Micro label over a field or a figure. */
-export const MICRO_LABEL = 'text-xs leading-4 font-medium tracking-[0.06em] text-text-3 uppercase'
+export const MICRO_LABEL = 'text-xs leading-4 font-medium text-text-2'
 
 /** The feed tag: an outline pill with a dot, as on the books. */
 export const FEED_TAG =

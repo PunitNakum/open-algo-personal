@@ -76,7 +76,7 @@ const TOOL_TOUCH =
 /** Icon buttons in a row, by the same rule. */
 const ICON_TOUCH = 'max-md:size-11 md:pointer-coarse:size-9'
 /** A field label in a dense form: the micro label. */
-const FIELD_LABEL = 'text-xs font-medium uppercase tracking-[0.06em] text-text-3 font-stretch-[90%]'
+const FIELD_LABEL = 'text-xs font-medium text-text-2'
 const FIELD_INPUT = 'h-8 text-right font-mono tabular-nums'
 
 function formatPrices(prices: number[], formatCurrency: (n: number) => string): string {

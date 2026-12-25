@@ -62,7 +62,7 @@ function useModeControls() {
 // that draw their own band import this one class and add only their own size and
 // hover, so every plate in the app reads the same.
 export const MODE_PLATE =
-  'inline-flex shrink-0 items-center rounded-sm border border-ink bg-ink font-mono text-xs leading-4 font-medium tracking-[0.06em] whitespace-nowrap text-on-ink uppercase [.analyzer_&]:border-dashed [.analyzer_&]:border-brand [.analyzer_&]:bg-brand-soft [.analyzer_&]:text-brand'
+  'inline-flex shrink-0 items-center rounded-sm border border-ink bg-ink font-mono text-xs leading-4 font-medium whitespace-nowrap text-on-ink [.analyzer_&]:border-dashed [.analyzer_&]:border-brand [.analyzer_&]:bg-brand-soft [.analyzer_&]:text-brand'
 
 function ModeGlyph({ toggling, live }: { toggling: boolean; live: boolean }) {
   if (toggling) {

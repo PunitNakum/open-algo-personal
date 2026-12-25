@@ -18,7 +18,7 @@ export { RULE }
 
 /** The micro label: 12 caps in text-3, as table heads draw it. */
 export const MICRO =
-  'text-text-3 text-xs leading-4 font-medium tracking-[0.06em] uppercase font-stretch-[90%]'
+  'text-text-2 text-xs leading-4 font-medium'
 
 /** A page action: 44 on phones, 36 on tablets, 32 on desktop. */
 export const BAND_BUTTON = 'h-11 px-[15px] md:h-9 xl:h-8 xl:px-[11px]'

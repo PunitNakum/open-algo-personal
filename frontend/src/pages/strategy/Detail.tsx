@@ -29,6 +29,7 @@ import { ModeTag, Note, PageState } from '@/components/strategy-module/StrategyP
 import {
   INSET,
   MICRO,
+  PAGE_STACK,
   RULE,
   SEG_GROUP,
   segItem,
@@ -624,11 +625,11 @@ export default function StrategyDetail() {
   )
 
   return (
-    <div data-page-flush className="flex min-w-0 flex-col">
+    <div data-page-flush className={PAGE_STACK}>
       {header}
 
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="gap-0">
-        <TabsList className={cn('bg-surface flex h-auto w-full flex-wrap', 'px-1 xl:px-2')}>
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="gap-4 xl:gap-5">
+        <TabsList className="flex h-auto w-full flex-wrap">
           {[
             ['live', 'Live'],
             ['setup', 'Setup'],

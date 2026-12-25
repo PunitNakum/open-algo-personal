@@ -61,9 +61,7 @@ interface MetricCellProps {
 function MetricCell({ label, value, sub }: MetricCellProps) {
   return (
     <div className="flex min-w-0 flex-col justify-center gap-0.5 border-line px-3 py-2 [--tw-border-style:var(--rule-style)] max-md:border-b max-md:[&:not(:nth-child(3n))]:border-r md:border-r md:px-4 lg:max-xl:flex-auto lg:max-xl:flex-row lg:max-xl:px-3 lg:max-xl:items-baseline lg:max-xl:gap-2 lg:max-xl:py-0">
-      <span className="text-xs font-medium uppercase leading-4 tracking-[0.06em] text-text-3 whitespace-nowrap">
-        {label}
-      </span>
+      <span className="text-xs font-medium leading-4 text-text-2 whitespace-nowrap">{label}</span>
       <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
         <span className="font-mono text-sm leading-5 whitespace-nowrap text-foreground tabular-nums md:text-base xl:text-lg xl:leading-6">
           {value}
@@ -108,12 +106,12 @@ export function SymbolHeader({
   return (
     <div
       data-testid="symbol-header"
-      className="relative min-w-0 max-w-full border-b border-line bg-surface [--tw-border-style:var(--rule-style)] xl:flex xl:items-stretch"
+      className="relative min-w-0 max-w-full shrink-0 rounded-xl border border-line bg-surface shadow-card xl:flex xl:items-stretch"
     >
       {/* Selectors: what is being analysed. */}
       <div className="flex min-w-0 items-center gap-3 border-b border-line px-3 py-2 [--tw-border-style:var(--rule-style)] md:px-4 xl:shrink-0 xl:flex-col xl:items-start xl:justify-center xl:gap-1 xl:border-r xl:border-b-0 xl:py-2.5">
         {/* A plain word, never the accent: it must not read as Analyzer mode. */}
-        <span className="hidden text-xs font-medium uppercase leading-4 tracking-[0.06em] text-text-3 md:inline">
+        <span className="hidden text-xs font-medium leading-4 text-text-2 md:inline">
           Analyzing
         </span>
 

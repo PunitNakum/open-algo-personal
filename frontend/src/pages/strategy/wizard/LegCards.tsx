@@ -6,7 +6,6 @@ import {
   HINT,
   MICRO,
   positionSegItem,
-  RULE,
   SEG_GROUP,
   SELECT_CLASS,
   segItem,
@@ -49,6 +48,14 @@ import {
 } from '@/types/strategy_module'
 import { UnderlyingSearchField } from './UnderlyingSearchField'
 
+const SEGMENT_LABELS: Record<Segment, string> = {
+  options: 'Options',
+  futures: 'Futures',
+  cash: 'Cash',
+}
+
+const POSITION_LABELS: Record<LegPosition, string> = { B: 'Buy', S: 'Sell' }
+
 /** One leg on the builder's hairlines: its number, Remove, then its fields. */
 function LegShell({
   index,
@@ -62,7 +69,7 @@ function LegShell({
   children: ReactNode
 }) {
   return (
-    <section className={cn('@container border-b border-line py-3 xl:py-4', RULE)}>
+    <section className="@container bg-raised/40 rounded-lg border border-line p-3 xl:p-4">
       <div className="flex min-h-8 items-center justify-between gap-2 pb-2">
         <div className="text-foreground text-sm font-semibold">Leg {index + 1}</div>
         {removable && (
@@ -87,8 +94,11 @@ function LegRiskFields({
   const unit = (leg.risk_unit ?? 'points') === 'percent' ? '%' : 'pts'
   return (
     <>
+      <div className="text-text-2 border-t border-line pt-3 text-xs leading-4 font-medium">
+        Exit rules for this leg
+      </div>
       <div className="grid grid-cols-2 gap-3 @xl:grid-cols-5">
-        <Field label="Risk measured in" className="col-span-2 @xl:col-span-1">
+        <Field label="Measure in" className="col-span-2 @xl:col-span-1">
           <div className={SEG_GROUP}>
             {(['points', 'percent'] as const).map((riskUnit) => (
               <button
@@ -102,14 +112,14 @@ function LegRiskFields({
             ))}
           </div>
         </Field>
-        <Field label={`Stop Loss (${unit})`}>
+        <Field label={`Stop loss (${unit})`}>
           <Input
             type="number"
             step={0.01}
             min={0}
             max={unit === '%' ? 100 : undefined}
             value={leg.sl_pts ?? ''}
-            placeholder="0 = off"
+            placeholder="Off"
             onChange={(event) =>
               update('sl_pts', event.target.value === '' ? null : Number(event.target.value))
             }
@@ -123,14 +133,14 @@ function LegRiskFields({
             min={0}
             max={unit === '%' ? 100 : undefined}
             value={leg.target_pts ?? ''}
-            placeholder="0 = off"
+            placeholder="Off"
             onChange={(event) =>
               update('target_pts', event.target.value === '' ? null : Number(event.target.value))
             }
             className={cn('font-mono', FIELD_TOUCH)}
           />
         </Field>
-        <Field label={`Trail SL: X (${unit})`}>
+        <Field label={`Trail every (${unit})`}>
           <Input
             type="number"
             step={0.01}
@@ -142,7 +152,7 @@ function LegRiskFields({
             className={cn('font-mono', FIELD_TOUCH)}
           />
         </Field>
-        <Field label="Trail SL: Y (step)">
+        <Field label={`Move stop by (${unit})`}>
           <Input
             type="number"
             step={0.01}
@@ -157,10 +167,11 @@ function LegRiskFields({
       </div>
       <p className={HINT}>
         {(leg.risk_unit ?? 'points') === 'percent'
-          ? 'Stop, target and trail are a percentage of the entry price.'
-          : 'Stop, target and trail are absolute point distances.'}{' '}
-        Advance the stop by Y points for every X points the leg moves in your favour. Both halves
-        are required together. Leave both at 0 for a leg with no trailing stop.
+          ? 'Every figure is a percentage of the entry price.'
+          : 'Every figure is a distance in points from the entry price.'}{' '}
+        Leave stop loss or target empty for none. Trailing stop: each time the price moves your way
+        by the Trail every amount, the stop moves by the Move stop by amount. Fill in both, or leave
+        both at 0 for no trailing stop.
       </p>
     </>
   )
@@ -207,11 +218,11 @@ export function LegCard({
 
   return (
     <LegShell index={index} removable={removable} onRemove={onRemove}>
-      {/* From a 760 leg column (the 1024 and 1440 screens) the instrument is
+      {/* From an 832 leg column the instrument is
           one line; below it four across, then two. Option Type and Strike
           mode take a whole phone row and Strike mode two of the four, so its
           two choices are never cut off; the cells keep their order. */}
-      <div className="grid grid-cols-2 gap-3 @xl:grid-cols-4 @[47.5rem]:grid-cols-[5.5rem_9rem_3.5rem_4.5rem_5rem_11.5rem_minmax(5.5rem,1fr)] @[47.5rem]:gap-x-2">
+      <div className="grid grid-cols-2 gap-3 @xl:grid-cols-4 @[52rem]:grid-cols-[6rem_9rem_4rem_7rem_6rem_11.5rem_minmax(5.5rem,1fr)] @[52rem]:gap-x-2">
         <Field label="Segment">
           <select
             value={leg.segment}
@@ -237,7 +248,7 @@ export function LegCard({
           >
             {segments.map((segment) => (
               <option key={segment} value={segment}>
-                {segment}
+                {SEGMENT_LABELS[segment]}
               </option>
             ))}
           </select>
@@ -292,7 +303,7 @@ export function LegCard({
           {leg.segment === 'cash' && <p className={HINT}>Shares, sent as-is.</p>}
         </Field>
 
-        <Field label="Position">
+        <Field label="Buy or sell">
           <div className={SEG_GROUP}>
             {(['B', 'S'] as LegPosition[]).map((position) => (
               <button
@@ -301,7 +312,7 @@ export function LegCard({
                 onClick={() => update('position', position)}
                 className={positionSegItem(position, leg.position === position)}
               >
-                {position}
+                {POSITION_LABELS[position]}
               </button>
             ))}
           </div>
@@ -309,7 +320,7 @@ export function LegCard({
 
         {leg.segment === 'options' && (
           <>
-            <Field label="Option Type" className="col-span-2 @xl:col-span-1">
+            <Field label="Call or put" className="col-span-2 @xl:col-span-1">
               <div className={SEG_GROUP}>
                 {(['CE', 'PE'] as OptionType[]).map((optionType) => (
                   <button
@@ -324,7 +335,7 @@ export function LegCard({
               </div>
             </Field>
 
-            <Field label="Strike mode" className="col-span-2 @[47.5rem]:col-span-1">
+            <Field label="Strike mode" className="col-span-2 @[52rem]:col-span-1">
               <select
                 aria-label="Strike mode"
                 value={leg.strike_mode ?? 'atm'}
@@ -572,7 +583,7 @@ export function SignalLegCard({
           >
             {signalSegmentsForTab(tab).map((segment) => (
               <option key={segment} value={segment}>
-                {segment}
+                {SEGMENT_LABELS[segment]}
               </option>
             ))}
           </select>

@@ -1875,7 +1875,7 @@ describe('StrategyBuilder option chain and positions tabs', () => {
     renderBuilder('/strategybuilder?strategy=5')
 
     await screen.findByTestId('analysed-run')
-    expect(screen.getByRole('button', { name: 'Positions', pressed: true })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Positions/, pressed: true })).toBeInTheDocument()
     const rows = await screen.findAllByTestId('position-book-row')
     expect(rows.map((row) => row.textContent?.includes('Squared off'))).toEqual([false, true])
     expect(screen.getByTestId('position-book-totals')).toHaveTextContent('Realised-3,000.00')

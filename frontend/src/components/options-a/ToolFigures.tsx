@@ -29,7 +29,7 @@ export function ToolFigureStrip({ className, children, ...props }: React.Compone
 const CELL =
   'border-line flex flex-auto shrink-0 flex-col justify-center gap-0.5 border-r px-3 py-2 [--tw-border-style:var(--rule-style)] max-md:min-w-36 max-md:last:border-r-0 md:-mr-px md:-mb-px md:border-b xl:px-4'
 
-const LABEL = 'text-text-3 text-xs leading-4 font-normal tracking-[0.06em] uppercase'
+const LABEL = 'text-text-2 text-xs leading-4 font-normal'
 
 type ToolFigureProps = {
   label: string
@@ -96,7 +96,7 @@ export function ToolFigure({
           className={cn(
             'text-foreground font-mono whitespace-nowrap',
             valueSize,
-            'first-line:font-sans first-line:text-xs first-line:leading-4 first-line:font-normal first-line:tracking-[0.06em] first-line:text-text-3 first-line:uppercase',
+            'first-line:font-sans first-line:text-xs first-line:leading-4 first-line:font-normal first-line:text-text-2',
             valueClassName
           )}
           style={joinedMinWidth}

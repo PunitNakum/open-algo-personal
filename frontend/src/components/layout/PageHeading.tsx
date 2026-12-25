@@ -3,7 +3,7 @@ import { useLocation } from 'react-router'
 import { cn } from '@/lib/utils'
 import { pageHeading } from './navPlace'
 
-const TITLE = 'truncate text-lg leading-7 font-semibold text-foreground'
+const TITLE = 'truncate text-lg leading-7 font-semibold tracking-tight text-foreground'
 
 /**
  * The page title, with its parents in text-3 before it from 768 up. A page

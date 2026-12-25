@@ -26,7 +26,13 @@ import MultiStrikeOITab from '@/components/strategy-builder/MultiStrikeOITab'
 import { PayoffChart } from '@/components/strategy-builder/PayoffChart'
 import { PnLTab } from '@/components/strategy-builder/PnLTab'
 import { PositionBook } from '@/components/strategy-builder/PositionBook'
-import { PositionsPanel } from '@/components/strategy-builder/PositionsPanel'
+import {
+  type PositionsPanelProps,
+  StrategyActions,
+  StrategyLegs,
+  StrategySummary,
+} from '@/components/strategy-builder/PositionsPanel'
+import { removeContract, stepContractLots } from '@/components/strategy-builder/positionFigures'
 import { SaveStrategyDialog } from '@/components/strategy-builder/SaveStrategyDialog'
 import { Simulators } from '@/components/strategy-builder/Simulators'
 import StrategyChartTab from '@/components/strategy-builder/StrategyChartTab'
@@ -37,7 +43,11 @@ import {
 } from '@/components/strategy-builder/TemplateDialog'
 import { TemplateGrid } from '@/components/strategy-builder/TemplateGrid'
 import { PHONE_SHEET, SHEET_BUTTON } from '@/components/strategy-builder/tags'
-import { type LeftTab, WorkspaceLayout } from '@/components/strategy-builder/WorkspaceLayout'
+import {
+  type AddTool,
+  type LeftTab,
+  WorkspaceLayout,
+} from '@/components/strategy-builder/WorkspaceLayout'
 import { ExecuteBasketDialog } from '@/components/trading/ExecuteBasketDialog'
 import {
   AlertDialog,
@@ -208,7 +218,8 @@ export default function StrategyBuilder() {
   const [loadedEntry, setLoadedEntry] = useState<PortfolioEntry | null>(null)
   // A strategy run opened from /strategy with Analyse: its real positions.
   const [analysedRun, setAnalysedRun] = useState<StrategyAnalysis | null>(null)
-  const [leftTab, setLeftTab] = useState<LeftTab>('library')
+  const [leftTab, setLeftTab] = useState<LeftTab>('chain')
+  const [addTool, setAddTool] = useState<AddTool>('chain')
   const [pendingIdentityChange, setPendingIdentityChange] = useState<PendingIdentityChange | null>(
     null
   )
@@ -1550,6 +1561,22 @@ export default function StrategyBuilder() {
     [activeChain]
   )
 
+  const handleChainStepLots = useCallback(
+    (optionType: OptionType, strike: number, step: 1 | -1) => {
+      const expiry = normalizeExpiryCode(selectedExpiry)
+      setLegs((prev) => stepContractLots(prev, expiry, strike, optionType, step))
+    },
+    [selectedExpiry]
+  )
+
+  const handleChainRemove = useCallback(
+    (optionType: OptionType, strike: number) => {
+      const expiry = normalizeExpiryCode(selectedExpiry)
+      setLegs((prev) => removeContract(prev, expiry, strike, optionType))
+    },
+    [selectedExpiry]
+  )
+
   // Payoff
   const payoff = useMemo(() => {
     if (scenario.spot <= 0) {
@@ -1713,7 +1740,7 @@ export default function StrategyBuilder() {
         setLoadedEntry(entry)
         setAnalysedRun(analysis)
         // A strategy's run opens on its positions, open and squared off.
-        if (analysis) setLeftTab('book')
+        if (analysis) setLeftTab('positions')
         setIsHydrating(false)
         showToast.success(`Loaded "${entry?.name ?? analysis?.strategy_name ?? ''}"`)
         // Remove the params so subsequent state changes don't re-fire.
@@ -1786,20 +1813,49 @@ export default function StrategyBuilder() {
   const portraitLayout = useMediaQuery(TABLET_UP_QUERY)
   const payoffHeight = desktopLayout ? 440 : tabletLayout ? 330 : portraitLayout ? 300 : 260
 
-  // From 1024 the workspace fills the window under the frame (--frame-h).
+  const panelProps: PositionsPanelProps = {
+    legs: legs,
+    onToggleLeg: toggleLeg,
+    onToggleSide: toggleLegSide,
+    onEditLeg: setEditLegId,
+    onRemoveLeg: removeLeg,
+    onToggleAll: toggleAll,
+    onReset: resetLegs,
+    probOfProfit: pop,
+    maxProfit: payoff.maxProfit,
+    maxLoss: payoff.maxLoss,
+    breakevens: payoff.breakevens,
+    totalPnl: totalPnlNow,
+    netCredit: credit,
+    estPremium: premium,
+    marginRequired: marginRequired,
+    isMarginLoading: isMarginLoading,
+    marginSupported: marginSupported,
+    atmStrike: atmStrike,
+    strikeStep: strikeStep,
+    greeksByLeg: greeksByLeg,
+    onSaveStrategy: () => setSaveDialogOpen(true),
+    onExecute: () => setExecuteDialogOpen(true),
+    isUpdating: loadedEntry !== null,
+    executeDisabled: !apiKey,
+    formatCurrency: formatCurrency,
+  }
+
   return (
     <div
       data-testid="strategy-builder-page"
       data-page-flush
-      className="flex w-full min-w-0 max-w-full flex-col overflow-x-clip lg:h-[calc(100dvh-var(--frame-h))] lg:min-h-[600px]"
+      className="flex w-full min-w-0 max-w-full flex-col gap-3 overflow-x-clip p-3 xl:gap-4 xl:p-4"
     >
       {/* The top bar carries the title; the page keeps its one h1 for assistive technology. */}
       <h1 className="sr-only">Strategy Builder</h1>
 
       {/* Page band: description and, after "View" from the portfolio, the loaded strategy. */}
-      <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-line px-3 py-2 [--tw-border-style:var(--rule-style)] max-md:order-last max-md:border-t md:border-b md:px-4">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 max-md:order-last">
         <p className="text-xs text-text-2 md:text-sm">
-          Design and analyse multi-leg options strategies with live Greeks and payoff.
+          {analysedRun
+            ? 'This is the report for a strategy run: the chart shows its profit or loss at expiry, and Position book lists every leg it opened and closed.'
+            : 'Pick an underlying, add legs from the option chain or a ready-made strategy, and read the payoff, Greeks and P&L.'}
         </p>
         {loadedEntry && (
           <span className="inline-flex items-center rounded-sm bg-brand-soft px-1.5 text-xs leading-5 text-brand">
@@ -1846,6 +1902,8 @@ export default function StrategyBuilder() {
         legCount={legs.length}
         leftTab={leftTab}
         onLeftTabChange={setLeftTab}
+        addTool={addTool}
+        onAddToolChange={setAddTool}
         optionChain={
           <BuilderOptionChain
             chain={activeChain?.chain ?? null}
@@ -1853,9 +1911,14 @@ export default function StrategyBuilder() {
             atmStrike={atmStrike}
             legs={legs}
             onAdd={handleChainAdd}
+            onStepLots={handleChainStepLots}
+            onRemove={handleChainRemove}
+            active={leftTab === 'chain' && addTool === 'chain'}
           />
         }
-        positionBook={<PositionBook legs={legs} onToggleLeg={toggleLeg} />}
+        positionBook={
+          analysedRun ? <PositionBook legs={legs} onToggleLeg={toggleLeg} /> : undefined
+        }
         library={
           <TemplateGrid
             direction={direction}
@@ -1883,12 +1946,12 @@ export default function StrategyBuilder() {
           <div className="flex flex-col items-center px-6 py-10 text-center">
             <LineChart className="size-6 text-text-3" />
             <h3 className="pt-3 text-sm leading-5 font-medium text-foreground">
-              Your canvas awaits
+              Start by adding a leg
             </h3>
             <p className="max-w-[360px] pt-1 text-xs leading-4 text-text-2">
-              Pick a pre-built strategy <span className="lg:hidden">above</span>
-              <span className="hidden lg:inline">from the Strategy Library</span>, or add a position
-              manually. Payoff chart, Greeks and live P&amp;L will materialize here.
+              Press B or S on a strike in the option chain <span className="lg:hidden">above</span>
+              <span className="hidden lg:inline">on the left</span>, or pick a ready-made strategy.
+              The payoff chart, Greeks and live P&amp;L then appear here.
             </p>
             <div className="flex flex-wrap items-center justify-center gap-2 pt-4">
               <span className="rounded-sm bg-raised px-1.5 text-xs leading-5 text-text-2">
@@ -1905,35 +1968,11 @@ export default function StrategyBuilder() {
         }
         positions={
           legs.length === 0 ? null : (
-            <PositionsPanel
-              legs={legs}
-              onToggleLeg={toggleLeg}
-              onToggleSide={toggleLegSide}
-              onEditLeg={setEditLegId}
-              onRemoveLeg={removeLeg}
-              onToggleAll={toggleAll}
-              onReset={resetLegs}
-              probOfProfit={pop}
-              maxProfit={payoff.maxProfit}
-              maxLoss={payoff.maxLoss}
-              breakevens={payoff.breakevens}
-              totalPnl={totalPnlNow}
-              netCredit={credit}
-              estPremium={premium}
-              marginRequired={marginRequired}
-              isMarginLoading={isMarginLoading}
-              marginSupported={marginSupported}
-              atmStrike={atmStrike}
-              strikeStep={strikeStep}
-              greeksByLeg={greeksByLeg}
-              onSaveStrategy={() => setSaveDialogOpen(true)}
-              onExecute={() => setExecuteDialogOpen(true)}
-              isUpdating={loadedEntry !== null}
-              executeDisabled={!apiKey}
-              formatCurrency={formatCurrency}
-            />
+            <StrategyLegs {...panelProps} onSaveStrategy={undefined} onExecute={undefined} />
           )
         }
+        actions={legs.length === 0 ? null : <StrategyActions {...panelProps} />}
+        summary={legs.length === 0 ? null : <StrategySummary {...panelProps} />}
         analysis={
           <Tabs
             defaultValue="payoff"

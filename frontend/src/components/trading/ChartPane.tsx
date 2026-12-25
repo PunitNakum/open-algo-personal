@@ -1331,7 +1331,7 @@ export function ChartPane({
           <div className="relative isolate flex shrink-0 items-center gap-1 pl-0.5">
             <label
               className={cn(
-                'whitespace-nowrap text-xs font-medium uppercase tracking-[0.06em] text-text-3 font-stretch-[90%]',
+                'whitespace-nowrap text-xs font-medium text-text-2',
                 TB_FIELD_HIT
               )}
               htmlFor={`qty-${paneId}`}
@@ -1554,7 +1554,7 @@ export function ChartPane({
                     className={cn('fixed z-50 w-56', MENU_SHELL)}
                     style={{ top: snapAt?.top ?? 0, right: snapAt?.right ?? 0 }}
                   >
-                    <div className="px-2 py-1 text-xs font-medium uppercase tracking-[0.06em] text-text-3 font-stretch-[90%]">
+                    <div className="px-2 py-1 text-xs font-medium text-text-2">
                       Chart snapshot
                     </div>
                     <button

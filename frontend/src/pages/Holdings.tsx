@@ -12,11 +12,13 @@ import {
   BAND_BUTTON,
   BOOK_TABLE,
   MISSING,
+  PAGE_STACK,
   PIN_BODY,
   PIN_END,
   PIN_FOOT,
   PIN_HEAD,
   PIN_START,
+  SURFACE_CARD,
   signTone,
 } from '@/components/books-a/bookStyles'
 import { BookError } from '@/components/books-b/BookParts'
@@ -264,7 +266,9 @@ export default function Holdings() {
         <Table className={BOOK_TABLE}>
           <TableHeader>
             <TableRow>
-              <TableHead className={cn('w-32 xl:w-36', PIN_START, PIN_HEAD)}>Trading Symbol</TableHead>
+              <TableHead className={cn('w-32 xl:w-36', PIN_START, PIN_HEAD)}>
+                Trading Symbol
+              </TableHead>
               <TableHead className="w-20 xl:w-24">Exchange</TableHead>
               <TableHead className="w-20 text-right xl:w-24">Quantity</TableHead>
               <TableHead className="w-28 text-right xl:w-30">Avg Price</TableHead>
@@ -461,7 +465,7 @@ export default function Holdings() {
   }
 
   return (
-    <div data-page-flush className="flex min-w-0 flex-col">
+    <div data-page-flush className={PAGE_STACK}>
       <BookBand
         title="Investor Summary"
         description="View your holdings portfolio"
@@ -522,7 +526,7 @@ export default function Holdings() {
       </StatStrip>
 
       {/* Holdings Table */}
-      <div aria-busy={isLoading || undefined} className="bg-surface">
+      <div aria-busy={isLoading || undefined} className={cn(SURFACE_CARD, 'overflow-hidden')}>
         {phone ? renderList() : renderTable()}
       </div>
 

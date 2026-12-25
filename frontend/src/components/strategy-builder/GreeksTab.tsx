@@ -66,7 +66,7 @@ function formatDecimal(value: number | null, digits: number): string {
 }
 
 const HEAD =
-  'h-auto py-2 align-bottom text-right text-xs leading-4 font-medium tracking-[0.06em] whitespace-normal text-text-3 uppercase'
+  'h-auto py-2 align-bottom text-right text-xs leading-4 font-medium whitespace-normal text-text-2'
 /** The unit under a Greek's name, in sentence case. */
 const UNIT = 'block font-normal tracking-normal normal-case'
 const CELL = 'py-2 text-right font-mono text-sm tabular-nums'

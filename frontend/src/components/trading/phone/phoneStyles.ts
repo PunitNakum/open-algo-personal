@@ -189,7 +189,7 @@ export const SHEET_ROW_IDLE = 'text-text-2 hover:bg-raised hover:text-foreground
 
 /** A group's label in the More sheet. */
 export const SHEET_GROUP =
-  'h-8 px-3 pt-3 text-xs leading-4 font-medium tracking-[0.06em] text-text-3 uppercase font-stretch-[90%]'
+  'h-8 px-3 pt-3 text-xs leading-4 font-medium text-text-2'
 
 /** The More sheet's header: 56, so the sheet's close button sits level with its title. */
 export const SHEET_HEADER =

@@ -458,7 +458,7 @@ function Readouts({ data }: { data: VolSurfaceData }) {
           <dt className="sr-only">{`${r.label}: ${r.value ?? '--'}`}</dt>
           <dt
             aria-hidden="true"
-            className="text-xs leading-4 font-medium tracking-[0.06em] text-text-2 uppercase font-stretch-[90%]"
+            className="text-xs leading-4 font-medium text-text-2"
           >
             {r.label}
           </dt>

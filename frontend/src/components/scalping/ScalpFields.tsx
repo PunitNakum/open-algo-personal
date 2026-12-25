@@ -173,7 +173,7 @@ export function EquitySearch({ value, onChange, showResults, results, onPick }: 
 const PRESET =
   "grid items-center gap-x-2 gap-y-1.5 grid-cols-[auto_auto_minmax(0,1fr)_auto] [grid-template-areas:'check_label_input_unit'] md:grid-cols-[auto_auto_auto] md:[grid-template-areas:'label_label_label'_'check_input_unit'] xl:grid-cols-[auto_auto_auto_auto] xl:[grid-template-areas:'check_label_input_unit']"
 const PRESET_LABEL =
-  '[grid-area:label] text-base max-md:min-w-14 md:text-xs md:leading-4 md:font-medium md:tracking-[0.06em] md:uppercase md:font-stretch-[90%] md:text-text-3'
+  '[grid-area:label] text-base max-md:min-w-14 md:text-xs md:leading-4 md:font-medium md:text-text-2'
 
 interface PresetFieldProps {
   label: string

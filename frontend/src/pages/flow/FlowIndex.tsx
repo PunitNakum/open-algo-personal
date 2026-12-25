@@ -855,7 +855,7 @@ export default function FlowIndex() {
             </div>
             <div className="flex items-center gap-3">
               <span className={cn('border-line h-px flex-1 border-t', RULE)} />
-              <span className="text-text-3 text-xs leading-4 font-medium tracking-[0.06em] uppercase font-stretch-[90%]">
+              <span className="text-text-2 text-xs leading-4 font-medium">
                 or paste JSON
               </span>
               <span className={cn('border-line h-px flex-1 border-t', RULE)} />

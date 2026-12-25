@@ -15,11 +15,13 @@ import {
   BAND_BUTTON,
   BOOK_TABLE,
   MISSING,
+  PAGE_STACK,
   PIN_BODY,
   PIN_END,
   PIN_FOOT,
   PIN_HEAD,
   PIN_START,
+  SURFACE_CARD,
   signTone,
 } from '@/components/books-a/bookStyles'
 import {
@@ -904,7 +906,7 @@ export default function Positions() {
   }
 
   return (
-    <div data-page-flush className="flex min-w-0 flex-col">
+    <div data-page-flush className={PAGE_STACK}>
       <BookBand
         title="Positions"
         description="Monitor and manage your active trading positions"
@@ -975,7 +977,7 @@ export default function Positions() {
       </StatStrip>
 
       {/* Positions Table */}
-      <div aria-busy={isLoading || undefined} className="bg-surface">
+      <div aria-busy={isLoading || undefined} className={cn(SURFACE_CARD, 'overflow-hidden')}>
         {phone ? renderList() : renderTable()}
       </div>
     </div>

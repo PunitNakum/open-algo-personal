@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/page-loader'
 import { TableCell, TableHead, TableRow } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
-import { RULE } from './bookStyles'
+import { SURFACE_CARD } from './bookStyles'
 
 /*
  * The parts Order Book, Trade Book and Action Center share. Each page keeps
@@ -78,12 +78,7 @@ export function ActiveFiltersRow({
   clearLabel?: string
 }) {
   return (
-    <div
-      className={cn(
-        'bg-surface flex min-h-10 flex-wrap items-center gap-2 border-b border-line px-3 py-1.5 xl:px-4',
-        RULE
-      )}
-    >
+    <div className="flex min-h-8 flex-wrap items-center gap-2">
       <span className="text-text-2 text-xs leading-4">Active Filters:</span>
       {values.map((value) => (
         <Badge key={value} variant="accent" className={cn(mono && 'font-mono')}>
@@ -111,7 +106,7 @@ export interface SummaryItem {
 }
 
 /**
- * The counts under the band: label and figure pairs in one 40 high strip,
+ * The counts under the band: label and figure pairs on one card,
  * and on a phone a row of cells with the figure under its label. Counts are
  * context, not money, so every figure is in ink.
  */
@@ -119,9 +114,9 @@ export function SummaryStrip({ items, columns }: { items: SummaryItem[]; columns
   return (
     <dl
       className={cn(
-        'bg-raised grid gap-x-3 border-b border-line px-3 py-2 md:flex md:h-10 md:items-center md:gap-8 md:py-0 xl:px-4',
-        columns,
-        RULE
+        'grid gap-x-3 px-4 py-3 md:flex md:h-12 md:items-center md:gap-8 md:py-0 xl:px-5',
+        SURFACE_CARD,
+        columns
       )}
     >
       {items.map((item) => (

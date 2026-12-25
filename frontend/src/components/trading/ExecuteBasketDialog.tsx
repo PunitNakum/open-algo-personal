@@ -344,7 +344,7 @@ export function ExecuteBasketDialog({
           {/* Header */}
           <div
             className={cn(
-              'grid grid-cols-[32px_1fr_72px_104px] items-center gap-2 border-b px-1 py-2 text-xs leading-4 font-medium tracking-[0.06em] text-text-3 uppercase max-sm:grid-cols-[32px_minmax(0,1fr)_64px_96px]',
+              'grid grid-cols-[32px_1fr_72px_104px] items-center gap-2 border-b px-1 py-2 text-xs leading-4 font-medium text-text-2 max-sm:grid-cols-[32px_minmax(0,1fr)_64px_96px]',
               RULE
             )}
           >

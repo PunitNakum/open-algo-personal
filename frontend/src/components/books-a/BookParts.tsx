@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
-import { MICRO, MISSING, RULE } from './bookStyles'
+import { MICRO, MISSING, SURFACE_CARD } from './bookStyles'
 
 /*
  * The parts the four trading books share: Trading Dashboard, Positions,
@@ -34,12 +34,7 @@ export function BookBand({
   actionsClassName?: string
 }) {
   return (
-    <div
-      className={cn(
-        'bg-surface flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-3 py-3 md:min-h-14 md:py-2 lg:flex-nowrap xl:px-4',
-        RULE
-      )}
-    >
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 lg:flex-nowrap">
       <h1 className="sr-only">{title}</h1>
       <p className="text-text-2 w-full text-sm leading-5 md:w-auto md:min-w-0">{description}</p>
       {tag}
@@ -75,7 +70,7 @@ export function FeedTag({ isLive, isPaused }: { isLive: boolean; isPaused: boole
 /** The notice shown for a few seconds after the tab comes back from being hidden. */
 export function StaleNotice() {
   return (
-    <div className={cn('bg-surface border-b border-line px-3 py-3 xl:px-4', RULE)}>
+    <div>
       <Alert variant="warning">
         <AlertTriangle />
         <AlertDescription>Data is being refreshed after tab was inactive...</AlertDescription>
@@ -104,8 +99,7 @@ const VALUE_SIZE = {
 
 /**
  * One cell of a summary strip: a micro label, the figure in mono and an
- * optional quiet line under it. The cell draws its right and bottom hairlines;
- * the strip clips the last right one. Nothing in it is cut off: a figure
+ * optional quiet line under it, on a card of its own. Nothing in it is cut off: a figure
  * wider than its cell, a crore holding in a narrow column say, wraps onto a
  * second line rather than losing its last digits. The figure breaks between
  * any two characters, so the line fills before it breaks and a minus sign
@@ -129,13 +123,7 @@ export function StatCell({
 }) {
   const missing = value === MISSING || value === null || value === undefined
   return (
-    <div
-      className={cn(
-        'flex min-w-0 flex-col gap-1 border-r border-b border-line px-3 py-3 xl:px-4',
-        RULE,
-        className
-      )}
-    >
+    <div className={cn('flex min-w-0 flex-col gap-1.5 p-4 xl:p-5', SURFACE_CARD, className)}>
       <span className={cn(MICRO, '[overflow-wrap:anywhere]')}>{label}</span>
       <div
         className={cn(
@@ -155,11 +143,7 @@ export function StatCell({
   )
 }
 
-/** The strip around StatCells: clips the last column's right hairline. */
+/** The grid of StatCell cards, spaced apart. */
 export function StatStrip({ className, children }: { className: string; children: ReactNode }) {
-  return (
-    <div className="bg-surface overflow-hidden">
-      <div className={cn('-mr-px grid', className)}>{children}</div>
-    </div>
-  )
+  return <div className={cn('grid gap-3 xl:gap-4', className)}>{children}</div>
 }

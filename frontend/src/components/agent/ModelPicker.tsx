@@ -83,7 +83,7 @@ import { cn } from '@/lib/utils'
 
 const MENU_ROW =
   'group/row relative flex h-8 w-full min-w-0 shrink-0 cursor-default items-center gap-2 rounded-md px-2 text-left text-[13px] leading-[18px] outline-none select-none data-[highlighted]:bg-foreground/[0.06] data-[disabled]:pointer-events-auto data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50'
-const CAPS = 'text-[10.5px] leading-[14px] font-medium tracking-[0.06em] uppercase'
+const CAPS = 'text-[10.5px] leading-[14px] font-medium'
 const DIVIDER = 'border-foreground/[0.08]'
 const META = 'max-w-[45%] shrink-0 truncate text-[12px] leading-4 text-muted-foreground'
 

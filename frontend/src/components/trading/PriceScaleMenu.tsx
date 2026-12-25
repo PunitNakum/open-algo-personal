@@ -57,7 +57,7 @@ function Mark({ on, radio }: { on: boolean; radio?: boolean }) {
 
 function Heading({ children }: { children: string }) {
   return (
-    <div className="flex h-6 items-center px-2 text-xs leading-4 font-medium tracking-[0.06em] text-text-3 uppercase font-stretch-[90%]">
+    <div className="flex h-6 items-center px-2 text-xs leading-4 font-medium text-text-2">
       {children}
     </div>
   )

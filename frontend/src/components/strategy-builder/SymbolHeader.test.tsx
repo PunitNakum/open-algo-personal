@@ -37,8 +37,8 @@ describe('SymbolHeader selectors', () => {
     expect(header).not.toHaveClass('overflow-hidden')
     // The three selectors share one phone row whose columns are fractions of
     // the width, so each shrinks rather than clips; from md they take their own
-    // widths. Panels have no radius, and the metrics band does not clip its
-    // cells.
+    // widths. The header card does not clip, and the metrics band does not
+    // clip its cells.
     expect(selectors).toHaveClass('grid', 'w-full', 'min-w-0', 'md:w-auto')
     expect(selectors.className).toMatch(/(^| )grid-cols-\[\d+fr_\d+fr_\d+fr\]/)
     expect(selectors).not.toHaveClass('overflow-hidden')

@@ -33,9 +33,20 @@ const TAPE_HEIGHT = '[--tape-h:0px] [.analyzer_&]:[--tape-h:0.25rem]'
  * column instead.
  */
 const FRAME_HEIGHT = {
-  rail: '[--frame-h:calc(7.25rem+var(--tape-h)+env(safe-area-inset-bottom))] md:[--frame-h:calc(4.75rem+var(--tape-h))]',
-  top: '[--frame-h:calc(7.25rem+1px+var(--tape-h)+env(safe-area-inset-bottom))] md:[--frame-h:calc(7.25rem+1px+var(--tape-h))]',
+  rail: '[--frame-h:calc(7.25rem+var(--tape-h)+env(safe-area-inset-bottom))] md:[--frame-h:calc(4.75rem+var(--tape-h)+0.75rem+2px)]',
+  top: '[--frame-h:calc(7.25rem+1px+var(--tape-h)+env(safe-area-inset-bottom))] md:[--frame-h:calc(7.25rem+1px+var(--tape-h)+0.75rem+2px)]',
 } as const
+
+/**
+ * From 768 the page sits in a raised panel on the canvas, with the navigation
+ * and bars around it on the canvas itself, so the page reads as one surface
+ * rather than a sheet ruled against its frame. The panel's margin below and its
+ * 1px edge top and bottom are counted in --frame-h above. overflow-clip rounds
+ * the corners without making the panel a scroll container, so sticky bars
+ * inside a page still pin to the window.
+ */
+const CONTENT_PANEL =
+  'md:mb-3 md:overflow-clip md:rounded-2xl md:border md:border-line md:shadow-card'
 
 interface AppChromeProps {
   children: ReactNode
@@ -130,7 +141,16 @@ export function AppChrome({
               </div>
             </>
           )}
-          <main className={cn('flex-1 bg-surface', mainSpacing(fill, bottomBar))}>{children}</main>
+          <main
+            className={cn(
+              'flex-1 bg-surface',
+              CONTENT_PANEL,
+              rail ? 'md:mr-3' : 'md:mx-3',
+              mainSpacing(fill, bottomBar)
+            )}
+          >
+            {children}
+          </main>
           {/* Only Layout's frame asks for the version: a fill frame belongs to a
               full-screen page under FullWidthLayout, which sends no app-info request. */}
           <StatusStrip

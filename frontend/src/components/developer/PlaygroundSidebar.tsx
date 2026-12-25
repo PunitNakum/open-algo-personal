@@ -87,7 +87,7 @@ export function PlaygroundSidebar({
               <div key={category} className="mb-1">
                 <button
                   type="button"
-                  className="flex h-7 w-full items-center gap-1.5 px-3 text-xs leading-4 font-medium tracking-[0.06em] text-text-3 uppercase outline-ring font-stretch-[90%] hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 max-md:h-11"
+                  className="flex h-7 w-full items-center gap-1.5 px-3 text-xs leading-4 font-medium text-text-2 outline-ring hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 max-md:h-11"
                   onClick={() => onToggleCategory(category)}
                 >
                   {collapsedCategories.has(category) ? (

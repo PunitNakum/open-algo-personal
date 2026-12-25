@@ -329,7 +329,7 @@ function LegTableRow({ leg, currentLtp }: LegRowProps) {
 }
 
 const TH =
-  'h-8 px-3 text-xs leading-4 font-medium tracking-[0.06em] whitespace-nowrap text-text-3 uppercase'
+  'h-8 px-3 text-xs leading-4 font-medium whitespace-nowrap text-text-2'
 
 /**
  * One strategy row, under column headings from 1024.

@@ -4,7 +4,7 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
-import { INSET, MICRO, RULE } from './strategyLook'
+import { MICRO, PAGE_STACK, SURFACE_CARD } from './strategyLook'
 
 /*
  * The parts the four strategy-module pages share: Strategies, New strategy,
@@ -27,13 +27,7 @@ export function StratBand({
   actions?: ReactNode
 }) {
   return (
-    <div
-      className={cn(
-        'bg-surface flex flex-col gap-3 border-b border-line py-3 md:flex-row md:items-center md:gap-4 xl:py-4',
-        INSET,
-        RULE
-      )}
-    >
+    <div className={cn('flex flex-col gap-3 md:flex-row md:items-center md:gap-4')}>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <h1 className="sr-only">{title}</h1>
         {description ? <p className="text-text-2 text-sm leading-5">{description}</p> : null}
@@ -46,16 +40,17 @@ export function StratBand({
 }
 
 /**
- * A section on hairlines: a 40 header with the title, its sentence beside it
- * from 768 up (under it on a phone, never cut short) and the actions at the
- * right end. It is a Card underneath, so the page tests find its card and
- * card-header slots.
+ * A section card: a header with an optional step number, the title, its
+ * sentence under it (never cut short) and the actions at the right end. It
+ * is a Card underneath, so the page tests find its card and card-header slots.
  */
 export function StratPanel({
   title,
   meta,
   actions,
   children,
+  step,
+  id,
   className,
   headerClassName,
   contentClassName,
@@ -64,18 +59,28 @@ export function StratPanel({
   meta?: ReactNode
   actions?: ReactNode
   children?: ReactNode
+  /** The section's place in a form that is filled in order, drawn before the title. */
+  step?: number
+  /** An anchor, so a step guide can jump to the section. */
+  id?: string
   className?: string
   headerClassName?: string
   contentClassName?: string
 }) {
   return (
-    <Card className={cn('rounded-none border-x-0 border-t-0', className)}>
-      <CardHeader
-        className={cn('flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1', headerClassName)}
-      >
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5 md:flex-row md:items-baseline md:gap-2">
-          <CardTitle className="shrink-0">{title}</CardTitle>
-          {meta ? <CardDescription className="text-xs leading-4">{meta}</CardDescription> : null}
+    <Card id={id} className={cn('scroll-mt-20 overflow-hidden', className)}>
+      <CardHeader className={cn('flex min-h-10 items-start gap-3', headerClassName)}>
+        {step !== undefined ? (
+          <span
+            aria-hidden="true"
+            className="bg-brand-soft text-brand mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
+          >
+            {step}
+          </span>
+        ) : null}
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <CardTitle>{title}</CardTitle>
+          {meta ? <CardDescription className="text-sm leading-5">{meta}</CardDescription> : null}
         </div>
         {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
       </CardHeader>
@@ -147,13 +152,8 @@ export { RowFigure } from '@/components/books-a/BookPhoneRows'
  */
 export function PageState({ children }: { children: ReactNode }) {
   return (
-    <div data-page-flush className="flex min-w-0 flex-col">
-      <div
-        className={cn(
-          'bg-surface flex flex-col items-center gap-3 border-b border-line px-6 py-10 text-center',
-          RULE
-        )}
-      >
+    <div data-page-flush className={PAGE_STACK}>
+      <div className={cn('flex flex-col items-center gap-3 px-6 py-10 text-center', SURFACE_CARD)}>
         {children}
       </div>
     </div>

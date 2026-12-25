@@ -25,7 +25,7 @@ export const TABLE = 'w-full border-separate border-spacing-0 text-xs'
 
 /** A column header: a micro label on the panel ground, over the band's rule. */
 export const TH =
-  'sticky top-0 z-10 h-7 whitespace-nowrap border-b border-line bg-surface px-2 text-left align-middle text-xs font-medium uppercase leading-4 tracking-[0.06em] text-text-3 font-stretch-[90%] [--tw-border-style:var(--rule-style)]'
+  'sticky top-0 z-10 h-7 whitespace-nowrap border-b border-line bg-surface px-2 text-left align-middle text-xs font-medium leading-4 text-text-2 [--tw-border-style:var(--rule-style)]'
 export const TH_NUM = cn(TH, 'text-right')
 
 /**

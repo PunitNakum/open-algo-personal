@@ -6,7 +6,7 @@ import type { StrategyLiveStatus } from '@/api/strategy_module'
 import type { StrategyStatus } from '@/types/strategy_module'
 
 // Panel hairlines turn dashed in Analyzer; row lines inside a list stay solid.
-export { INSET, MICRO, RULE } from '@/lib/classes'
+export { INSET, MICRO, PAGE_STACK, RULE, SURFACE_CARD } from '@/lib/classes'
 
 /** A native select drawn like the Input primitive, 44 high on a phone. */
 export const SELECT_CLASS =

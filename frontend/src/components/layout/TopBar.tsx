@@ -19,7 +19,7 @@ export function TopBar({ menuOpen, onMenuOpenChange }: TopBarProps) {
       // The fit test reads this row in either navigation style.
       data-testid="navbar-row"
       // Pinned under the Analyzer draft tape, whose height AppChrome sets as --tape-h.
-      className="sticky top-(--tape-h) z-40 flex h-12 shrink-0 items-center gap-1 border-b border-line bg-canvas pr-1 pl-0.5 [--tw-border-style:var(--rule-style)] md:gap-4 md:pr-3 md:pl-4"
+      className="sticky top-(--tape-h) z-40 flex h-12 shrink-0 items-center gap-1 bg-canvas pr-1 pl-0.5 max-md:border-b max-md:border-line md:gap-4 md:pr-4 md:pl-2"
     >
       <NavMenuSheet open={menuOpen} onOpenChange={onMenuOpenChange} />
       <PageHeading className="flex-1" />

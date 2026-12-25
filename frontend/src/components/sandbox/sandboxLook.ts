@@ -5,7 +5,7 @@ export { RULE_LINE as RULE } from '@/lib/classes'
 
 /** The micro label over a group of figures or rows. */
 export const MICRO =
-  'text-text-3 text-xs leading-4 font-medium tracking-[0.06em] uppercase font-stretch-[90%]'
+  'text-text-2 text-xs leading-4 font-medium'
 
 /** The inset every band and panel shares: 12 below 1280, 16 from there. */
 export { INSET } from '@/lib/classes'

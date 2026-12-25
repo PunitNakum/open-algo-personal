@@ -27,7 +27,7 @@ import { showToast } from '@/utils/toast'
 // One panel of the tiling: a hairline under it and none around it.
 const PANEL = 'border-0 border-b'
 const MICRO_LABEL =
-  'text-text-3 text-xs leading-4 font-medium tracking-[0.06em] uppercase font-stretch-[90%]'
+  'text-text-2 text-xs leading-4 font-medium'
 // 36 on desktop and tablet, 44 on a phone.
 const CONTROL = 'h-11 px-[15px] md:h-9'
 const COLUMNS =

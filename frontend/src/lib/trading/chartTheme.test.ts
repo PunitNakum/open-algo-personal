@@ -105,7 +105,8 @@ describe('the chart theme reads the colour tokens', () => {
     expect(buildChartTheme('light', 'live').gridStyle).toBe('solid')
   })
 
-  it('gives Analyzer volume the petrol line colour', () => {
-    expect(volumeColor('dark', 'analyzer')).toBe('#1b5361')
+  it('gives Analyzer and Live dark volume the same slate colour', () => {
+    expect(volumeColor('dark', 'analyzer')).toBe('#2a3850')
+    expect(volumeColor('dark', 'live')).toBe('#2a3850')
   })
 })

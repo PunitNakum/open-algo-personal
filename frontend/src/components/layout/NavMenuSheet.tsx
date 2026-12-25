@@ -87,7 +87,7 @@ export function NavMenuSheet({ open, onOpenChange }: NavMenuSheetProps) {
             <div key={group.label}>
               <p
                 aria-hidden="true"
-                className="h-8 px-3 pt-3 text-xs leading-4 font-medium tracking-[0.06em] text-text-3 uppercase font-stretch-[90%]"
+                className="h-8 px-3 pt-3 text-xs leading-4 font-medium text-text-2"
               >
                 {group.label}
               </p>

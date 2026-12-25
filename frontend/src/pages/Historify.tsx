@@ -2796,7 +2796,7 @@ export default function Historify() {
                       {/* Execution History (expandable) */}
                       {expandedSchedule === schedule.id && (
                         <div className="mt-3">
-                          <h4 className="mb-2 text-xs leading-4 font-medium tracking-[0.06em] text-text-3 uppercase">
+                          <h4 className="mb-2 text-xs leading-4 font-medium text-text-2">
                             Recent Executions
                           </h4>
                           {!scheduleExecutions[schedule.id] ||
