@@ -38,6 +38,7 @@ import { Label } from '@/components/ui/label'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { PHONE_QUERY, XL_UP_QUERY } from '@/lib/breakpoints'
 import { cn } from '@/lib/utils'
+import { useThemeStore } from '@/stores/themeStore'
 import {
   allowedProductsForLegs,
   convertLegKind,
@@ -182,6 +183,8 @@ export default function StrategyWizard({ editing }: StrategyWizardProps = {}) {
   const [schedulerEnabled, setSchedulerEnabled] = useState(editing?.scheduler?.enabled ?? false)
   const [schedulerStart, setSchedulerStart] = useState(editing?.scheduler?.start_time ?? '09:15')
   const [schedulerStop, setSchedulerStop] = useState(editing?.scheduler?.auto_stop_time ?? '15:20')
+  // Display only: the server sets the saved mode from its own switch on save.
+  const appMode = useThemeStore((state) => state.appMode)
   const [schedulerDte, setSchedulerDte] = useState<number[]>(editing?.scheduler?.dte ?? [])
 
   const [strikePickerLegIndex, setStrikePickerLegIndex] = useState<number | null>(null)
@@ -482,7 +485,8 @@ export default function StrategyWizard({ editing }: StrategyWizardProps = {}) {
             days: ['MON', 'TUE', 'WED', 'THU', 'FRI'],
             start_time: schedulerStart,
             auto_stop_time: schedulerStop,
-            default_mode: 'sandbox',
+            // Left out on purpose: the server sets it from OpenAlgo's own Live or
+            // Sandbox switch at save time, which the browser's copy can lag.
             // A signal strategy enters on its signals, not on a calendar.
             dte: isSignal ? [] : schedulerDte,
           }
@@ -949,6 +953,11 @@ export default function StrategyWizard({ editing }: StrategyWizardProps = {}) {
           </Field>
           <p className={cn(HINT, 'col-span-2')}>
             Required: a scheduled start with nothing to stop it runs until the session ends.
+          </p>
+          <p className={cn(HINT, 'col-span-2')} data-testid="scheduler-destination">
+            {appMode === 'live'
+              ? 'Scheduled runs start in Live, the mode OpenAlgo is in now. A Live start also needs Enable LIVE on this strategy, or it is refused and recorded under Events.'
+              : 'Scheduled runs start in Sandbox, the mode OpenAlgo is in now. Switch OpenAlgo to Live and save again to schedule Live runs.'}
           </p>
           {!isSignal && (
             <div className="col-span-2 flex flex-col gap-1.5">

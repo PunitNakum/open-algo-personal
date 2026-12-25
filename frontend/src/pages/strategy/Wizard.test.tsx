@@ -42,6 +42,7 @@ vi.mock('@/utils/toast', () => ({
   showToast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }))
 
+import { useThemeStore } from '@/stores/themeStore'
 import type { SchedulerConfig, Strategy } from '@/types/strategy_module'
 import StrategyWizard from './Wizard'
 
@@ -92,7 +93,7 @@ const SCHEDULED: SchedulerConfig = {
   days: ['MON', 'TUE', 'WED', 'THU', 'FRI'],
   start_time: '09:15',
   auto_stop_time: '15:20',
-  default_mode: 'sandbox',
+  default_mode: 'live',
 }
 
 function renderWizard(editing: Strategy) {
@@ -156,5 +157,28 @@ describe('DTE-wise deployment in the scheduler', () => {
       'true'
     )
     expect(screen.getByText('Starts every scheduled day.')).toBeInTheDocument()
+  })
+})
+
+describe('where a scheduled run starts', () => {
+  it('leaves the mode to the server, which reads its own switch on save', async () => {
+    const user = userEvent.setup()
+    renderWizard(strategy(SCHEDULED))
+
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    await waitFor(() => expect(rest.patch).toHaveBeenCalledTimes(1))
+    expect(sentScheduler()).not.toHaveProperty('default_mode')
+  })
+
+  it.each([
+    ['live', 'Scheduled runs start in Live'],
+    ['analyzer', 'Scheduled runs start in Sandbox'],
+  ] as const)('says the runs start where OpenAlgo is switched (%s)', (mode, text) => {
+    useThemeStore.setState({ appMode: mode })
+    renderWizard(strategy(SCHEDULED))
+
+    expect(screen.getByTestId('scheduler-destination')).toHaveTextContent(text)
+    useThemeStore.setState({ appMode: 'live' })
   })
 })

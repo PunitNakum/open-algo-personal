@@ -168,15 +168,22 @@ def test_a_schedule_without_dte_days_starts_every_scheduled_day():
 # --------------------------------------------------------------- validation
 
 
-def _scheduler(**fields):
-    body = {
+def _scheduler_body() -> dict:
+    return {
         "enabled": True,
         "days": ["MON", "TUE", "WED", "THU", "FRI"],
         "start_time": "09:15",
         "auto_stop_time": "15:20",
     }
+
+
+def _scheduler(**fields):
+    body = _scheduler_body()
     body.update(fields)
-    return blueprint._validate_scheduler(body)
+    if "default_mode" in body:
+        return blueprint._validate_scheduler(body)
+    with patch("database.settings_db.get_analyze_mode", return_value=True):
+        return blueprint._validate_scheduler(body)
 
 
 def test_the_dte_days_are_kept_in_order():
@@ -195,3 +202,35 @@ def test_no_dte_field_means_every_day():
 def test_a_dte_that_is_not_a_listed_whole_number_is_refused(value):
     with pytest.raises(blueprint.ValidationError):
         _scheduler(dte=value)
+
+
+# ------------------------------------------------------ the scheduled mode
+
+
+@pytest.mark.parametrize(("analyze", "expected"), [(True, "sandbox"), (False, "live")])
+def test_a_schedule_without_a_mode_starts_where_openalgo_is_switched(analyze, expected):
+    with patch("database.settings_db.get_analyze_mode", return_value=analyze):
+        scheduler = blueprint._validate_scheduler(_scheduler_body())
+
+    assert scheduler is not None
+    assert scheduler["default_mode"] == expected
+
+
+def test_a_mode_the_caller_sends_is_kept_whatever_the_switch_says():
+    with patch("database.settings_db.get_analyze_mode", return_value=True) as switch:
+        scheduler = _scheduler(default_mode="live")
+
+    assert scheduler is not None
+    assert scheduler["default_mode"] == "live"
+    switch.assert_not_called()
+
+
+def test_a_schedule_is_not_saved_when_the_switch_cannot_be_read():
+    from sqlalchemy.exc import OperationalError
+
+    failure = OperationalError("SELECT", {}, Exception("database is locked"))
+    with (
+        patch("database.settings_db.get_analyze_mode", side_effect=failure),
+        pytest.raises(blueprint.ValidationError, match="Live or Sandbox"),
+    ):
+        blueprint._validate_scheduler(_scheduler_body())

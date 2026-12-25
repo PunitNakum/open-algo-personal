@@ -204,6 +204,14 @@ export interface SchedulerConfig {
   dte?: number[]
 }
 
+/**
+ * A scheduler as sent on save. `default_mode` may be left out, and then the
+ * server takes it from OpenAlgo's own Live or Sandbox switch.
+ */
+export type SchedulerPayload = Omit<SchedulerConfig, 'default_mode'> & {
+  default_mode?: RunMode
+}
+
 /** The DTE days a schedule can name, as the server accepts them. */
 export const SCHEDULER_DTE_CHOICES = [0, 1, 2, 3, 4] as const
 
@@ -277,7 +285,7 @@ export interface StrategyConfigPayload {
   overall_target_mtm?: number | null
   lock_profit?: LockProfitConfig | null
   trail_sl_to_entry?: boolean
-  scheduler?: SchedulerConfig | null
+  scheduler?: SchedulerPayload | null
   daily_loss_limit_inr?: number | null
   webhook_ip_allowlist?: string[] | null
 }

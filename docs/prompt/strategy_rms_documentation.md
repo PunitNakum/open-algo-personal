@@ -843,6 +843,14 @@ a chosen DTE day, or whose expiry cannot be read, starts nothing and records a
 `scheduled_start_skipped` event. The square-off job is unchanged: on a day with
 no run it does nothing.
 
+**Where a scheduled run starts.** `scheduler.default_mode` is the run's mode.
+A save that leaves it out (the strategy wizard always does) takes it from
+OpenAlgo's own Live or Sandbox switch as the server holds it at that moment,
+and a save whose switch cannot be read is refused. A Live start still needs
+the strategy's Enable LIVE, or the start job refuses it and records
+`live_disabled`. The run pins its mode when it starts, so flipping the switch
+later changes only schedules saved after it.
+
 Four traps present in the platform's other schedulers, avoided here:
 
 1. **Timezone on every trigger**, not just the scheduler. Flow's and Historify's

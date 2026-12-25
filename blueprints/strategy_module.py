@@ -788,6 +788,27 @@ def _validate_lock_profit(raw: Any) -> dict | None:
     return clean
 
 
+def _platform_run_mode() -> str:
+    """``sandbox`` while OpenAlgo is in analyzer mode, else ``live``, read from the server.
+
+    Refused when the setting cannot be read: a scheduled start sends orders,
+    and guessing its destination is the failure this exists to prevent.
+    """
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from database.settings_db import get_analyze_mode
+
+    try:
+        analyze = get_analyze_mode()
+    except SQLAlchemyError:
+        logger.exception("Could not read the Live or Sandbox setting for a scheduler save")
+        raise ValidationError(
+            "OpenAlgo could not read whether it is in Live or Sandbox mode, so the schedule "
+            "was not saved. Try saving again."
+        ) from None
+    return "sandbox" if analyze else "live"
+
+
 def _scheduler_dte(raw: Any, label: str) -> list[int]:
     """The DTE days a schedule starts on: whole numbers 0 to 4, or empty for every day."""
     from services.strategy_module.dte import DTE_CHOICES
@@ -811,6 +832,11 @@ def _validate_scheduler(raw: Any) -> dict | None:
 
     ``dte`` narrows the days further to the chosen days to expiry of the
     underlying's nearest expiry (0 is expiry day); empty means every day.
+
+    ``default_mode``, when the body leaves it out, follows OpenAlgo's own Live
+    or Sandbox switch as the server holds it at save time, because a saved
+    schedule should start where the trader was trading when they saved it. A
+    caller that sends it keeps exactly what it sent.
 
     The times and days are only enforced as present once the scheduler is
     enabled, so a half-filled panel still saves. ``default_mode`` defaults to
@@ -853,8 +879,10 @@ def _validate_scheduler(raw: Any) -> dict | None:
         "days": sorted(days, key=SCHEDULER_DAYS.index),
         "start_time": start.strftime("%H:%M") if start else None,
         "auto_stop_time": stop.strftime("%H:%M") if stop else None,
-        "default_mode": _choice(
-            data.get("default_mode") or "sandbox", store.RUN_MODES, f"{label}.default_mode"
+        "default_mode": (
+            _choice(data["default_mode"], store.RUN_MODES, f"{label}.default_mode")
+            if data.get("default_mode") is not None
+            else _platform_run_mode()
         ),
         "dte": _scheduler_dte(data.get("dte"), f"{label}.dte"),
     }

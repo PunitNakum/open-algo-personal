@@ -158,7 +158,7 @@ Each object in `data`:
 | overall_target_mtm | number or null | Strategy-level target in rupees of MTM |
 | lock_profit | object or null | `{mode, if_profit_reaches, lock_profit, trail_step}` |
 | trail_sl_to_entry | boolean | Whether a stop on one leg trails the others to entry |
-| scheduler | object or null | `{enabled, days, start_time, auto_stop_time, default_mode}` |
+| scheduler | object or null | `{enabled, days, start_time, auto_stop_time, default_mode, dte}`. `default_mode` is where scheduled runs start; saved without one, it is the Live or Sandbox mode OpenAlgo was in at save time. `dte` lists the days to expiry a schedule starts on (0 is expiry day); empty means every scheduled day |
 | live_enabled | boolean | Whether this strategy may run in `live` mode |
 | webhook_locked | boolean | Whether the webhook kill switch is engaged |
 | webhook_ip_allowlist | array or null | CIDR ranges allowed to trigger the webhook |

@@ -24,6 +24,7 @@ one.
 import sys
 from datetime import datetime
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 import pytz
@@ -591,16 +592,23 @@ class TestNormalization:
                 "days": ["FRI", "mon", "WED"],
                 "start_time": "09:20",
                 "auto_stop_time": "15:10",
+                "default_mode": "sandbox",
             },
         )
 
         assert body["data"]["scheduler"]["days"] == ["MON", "WED", "FRI"]
 
-    def test_the_scheduler_defaults_to_sandbox(self, client):
-        """Live has to be asked for, here as everywhere else in the module."""
-        body = create(client, scheduler={"enabled": False})
+    @pytest.mark.parametrize(("analyze", "expected"), [(True, "sandbox"), (False, "live")])
+    def test_the_scheduler_mode_follows_the_live_or_sandbox_switch(self, client, analyze, expected):
+        """Left out, the scheduled mode is where OpenAlgo is switched when it is saved.
 
-        assert body["data"]["scheduler"]["default_mode"] == "sandbox"
+        A Live start still needs Enable LIVE on the strategy; the scheduler
+        refuses and records it otherwise.
+        """
+        with patch("database.settings_db.get_analyze_mode", return_value=analyze):
+            body = create(client, scheduler={"enabled": False})
+
+        assert body["data"]["scheduler"]["default_mode"] == expected
 
     def test_a_positional_strategy_needs_no_times(self, client):
         body = create(client, strategy_type="positional", entry_time=None, exit_time=None)
