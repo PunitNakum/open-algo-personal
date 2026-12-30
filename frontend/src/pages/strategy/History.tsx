@@ -32,7 +32,15 @@ import {
 import { formatRupees, ModeSwitch, mtmToneClass } from './MtmChart'
 
 const BROKERAGE_KEY = 'oa-strategy-history-brokerage'
-const WEEKDAYS = ['S', 'M', 'T', 'W', 'Th', 'F', 'S']
+const WEEKDAYS = [
+  { id: 'sun', label: 'S' },
+  { id: 'mon', label: 'M' },
+  { id: 'tue', label: 'T' },
+  { id: 'wed', label: 'W' },
+  { id: 'thu', label: 'Th' },
+  { id: 'fri', label: 'F' },
+  { id: 'sat', label: 'S' },
+] as const
 
 function readBrokerage(): number {
   try {
@@ -160,9 +168,9 @@ function PnlCalendar({ months, daily }: { months: CalendarMonth[]; daily: Map<st
     <div className="space-y-4">
       <div className="flex gap-1 overflow-x-auto pb-2">
         <div className="mt-6 grid grid-rows-7 gap-1 pr-1 text-xs text-muted-foreground">
-          {WEEKDAYS.map((day, index) => (
-            <span key={index} className="flex h-5 items-center">
-              {day}
+          {WEEKDAYS.map((day) => (
+            <span key={day.id} className="flex h-5 items-center">
+              {day.label}
             </span>
           ))}
         </div>
