@@ -149,6 +149,7 @@ from database.historify_db import init_database as ensure_historify_tables_exist
 from database.latency_db import init_latency_db as ensure_latency_tables_exists
 from database.leverage_db import init_db as ensure_leverage_tables_exists
 from database.sandbox_db import init_db as ensure_sandbox_tables_exists
+from database.pnl_ticks_db import init_db as ensure_pnl_ticks_tables_exists
 from database.scalping_db import init_db as ensure_scalping_tables_exists
 from database.settings_db import init_db as ensure_settings_tables_exists
 from database.strategy_module_db import init_db as ensure_strategy_module_tables_exists
@@ -542,8 +543,10 @@ def create_app():
         # warms the ZMQ publisher immediately, then waits for db_ready before
         # touching the auth table.
         from services.order_update_service import start_order_update_adapters_on_boot
+        from services.pnl_tick_recorder_service import start_pnl_tick_recorder
 
         start_order_update_adapters_on_boot(db_ready=app.db_ready)
+        start_pnl_tick_recorder(db_ready=app.db_ready)
 
         # NOTE: Python strategy scheduler is initialized in setup_environment()
         # AFTER database tables are created, to avoid "no such table" errors on fresh install
@@ -827,6 +830,7 @@ def setup_environment(app):
                 ("Traffic Logs DB", ensure_traffic_logs_exists),
                 ("Latency DB", ensure_latency_tables_exists),
                 ("Sandbox DB", ensure_sandbox_tables_exists),
+                ("PnL Ticks DB", ensure_pnl_ticks_tables_exists),
                 ("Strategy Module DB", ensure_strategy_module_tables_exists),
                 ("Action Center DB", ensure_action_center_tables_exists),
                 ("Chart Prefs DB", ensure_chart_prefs_tables_exists),

@@ -3213,6 +3213,150 @@ def api_get_strategy(strategy_id):
     )
 
 
+def _python_strategy_api_key() -> str | None:
+    username = session.get("user")
+    if not username:
+        return None
+    from database.auth_db import get_api_key_for_tradingview
+
+    return get_api_key_for_tradingview(username)
+
+
+@python_strategy_bp.route("/api/strategies/mtm")
+@check_session_validity
+def api_python_total_mtm():
+    """API: Today's MTM of all Python strategies combined, minute by minute."""
+    from services.python_strategy_analytics_service import build_python_strategies_mtm
+
+    raw_mode = request.args.get("mode")
+    if raw_mode is not None and raw_mode not in ("live", "sandbox"):
+        return jsonify({"status": "error", "message": "mode must be 'live' or 'sandbox'"}), 400
+
+    strategies = [
+        {"id": sid, "name": cfg.get("name", "")}
+        for sid, cfg in _copy_strategy_configs()
+    ]
+    payload = build_python_strategies_mtm(
+        strategies=strategies,
+        mode=raw_mode,
+        api_key=_python_strategy_api_key(),
+    )
+    return jsonify(payload)
+
+
+@python_strategy_bp.route("/api/strategies/analysis")
+@check_session_validity
+def api_python_all_strategies_analysis():
+    """API: Combined Strategy Builder legs across all Python strategies today."""
+    from services.python_strategy_analytics_service import build_all_python_strategies_analysis
+
+    raw_mode = request.args.get("mode")
+    if raw_mode is not None and raw_mode not in ("live", "sandbox"):
+        return jsonify({"status": "error", "message": "mode must be 'live' or 'sandbox'"}), 400
+
+    strategies = [
+        {"id": sid, "name": cfg.get("name", "")}
+        for sid, cfg in _copy_strategy_configs()
+    ]
+    ok, body, status_code = build_all_python_strategies_analysis(
+        strategies=strategies,
+        mode=raw_mode,
+        api_key=_python_strategy_api_key(),
+    )
+    return jsonify(body), status_code
+
+
+@python_strategy_bp.route("/api/strategy/<strategy_id>/mtm")
+@check_session_validity
+def api_python_strategy_mtm(strategy_id):
+    """API: Today's MTM of one Python strategy, minute by minute."""
+    from services.python_strategy_analytics_service import build_python_strategies_mtm
+
+    config = get_strategy_config(strategy_id)
+    if config is None:
+        return jsonify({"status": "error", "message": "Strategy not found"}), 404
+
+    raw_mode = request.args.get("mode")
+    if raw_mode is not None and raw_mode not in ("live", "sandbox"):
+        return jsonify({"status": "error", "message": "mode must be 'live' or 'sandbox'"}), 400
+
+    strategies = [{"id": strategy_id, "name": config.get("name", "")}]
+    payload = build_python_strategies_mtm(
+        strategies=strategies,
+        mode=raw_mode,
+        api_key=_python_strategy_api_key(),
+        target_strategy_id=strategy_id,
+    )
+    return jsonify(payload)
+
+
+@python_strategy_bp.route("/api/strategy/<strategy_id>/analysis")
+@check_session_validity
+def api_python_strategy_analysis(strategy_id):
+    """API: Today's positions of a Python strategy as Strategy Builder legs."""
+    from services.python_strategy_analytics_service import build_python_strategy_analysis
+
+    config = get_strategy_config(strategy_id)
+    if config is None:
+        return jsonify({"status": "error", "message": "Strategy not found"}), 404
+
+    ok, body, status_code = build_python_strategy_analysis(
+        strategy_id=strategy_id,
+        strategy_name=config.get("name", ""),
+        api_key=_python_strategy_api_key(),
+    )
+    return jsonify(body), status_code
+
+
+@python_strategy_bp.route("/api/strategy/<strategy_id>/close-positions", methods=["POST"])
+@check_session_validity
+def api_python_strategy_close_positions(strategy_id):
+    """API: Square off all open positions for a Python strategy at MARKET."""
+    from services.python_strategy_analytics_service import close_python_strategy_positions
+
+    user_id = session.get("user")
+    if not user_id:
+        return jsonify({"status": "error", "message": "Session expired"}), 401
+
+    is_owner, error_response = verify_strategy_ownership(strategy_id, user_id)
+    if not is_owner:
+        return error_response
+
+    config = get_strategy_config(strategy_id)
+    if config is None:
+        return jsonify({"status": "error", "message": "Strategy not found"}), 404
+
+    data = request.get_json(silent=True) or {}
+    raw_mode = data.get("mode")
+    if raw_mode is not None and raw_mode not in ("live", "sandbox"):
+        return jsonify({"status": "error", "message": "mode must be 'live' or 'sandbox'"}), 400
+
+    if data.get("stop_strategy"):
+        with PROCESS_LOCK:
+            live_cfg = STRATEGY_CONFIGS.get(strategy_id)
+            if live_cfg is not None:
+                live_cfg["manually_stopped"] = True
+                is_running = (
+                    strategy_id in RUNNING_STRATEGIES
+                    or strategy_id in STOPPING_STRATEGIES
+                    or live_cfg.get("is_running", False)
+                )
+            else:
+                is_running = False
+        if is_running:
+            stop_ok, _ = stop_strategy_process(strategy_id)
+            if stop_ok:
+                save_configs()
+
+    ok, body, status_code = close_python_strategy_positions(
+        strategy_id=strategy_id,
+        strategy_name=config.get("name", ""),
+        mode=raw_mode,
+        api_key=_python_strategy_api_key(),
+    )
+    return jsonify(body), status_code
+
+
 @python_strategy_bp.route("/api/strategy/<strategy_id>/content")
 @check_session_validity
 def api_get_strategy_content(strategy_id):

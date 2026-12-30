@@ -1,3 +1,4 @@
+import type { MtmResponse, StrategyAnalysis } from '@/api/strategy_module'
 import type {
   EnvironmentVariables,
   LogContent,
@@ -8,8 +9,26 @@ import type {
   ScheduleConfig,
   StrategyExchangeList,
 } from '@/types/python-strategy'
+import type { RunMode } from '@/types/strategy_module'
 import type { ApiResponse } from '@/types/trading'
 import { webClient } from './client'
+
+export interface PythonLiveLeg {
+  symbol: string
+  exchange: string
+  quantity: number
+  avg_price: number
+  last_price: number
+}
+
+export interface PythonStrategyLiveState {
+  realized: number
+  open_legs: PythonLiveLeg[]
+}
+
+export type PythonMtmResponse = MtmResponse & {
+  live_legs?: Record<string, PythonStrategyLiveState>
+}
 
 export const pythonStrategyApi = {
   /**
@@ -224,6 +243,56 @@ export const pythonStrategyApi = {
   checkAndStartPending: async (): Promise<ApiResponse<{ started: number }>> => {
     const response =
       await webClient.post<ApiResponse<{ started: number }>>('/python/check-contracts')
+    return response.data
+  },
+
+  getTotalMtm: async (mode: RunMode): Promise<PythonMtmResponse> => {
+    const response = await webClient.get<PythonMtmResponse>('/python/api/strategies/mtm', {
+      params: { mode },
+    })
+    return response.data
+  },
+
+  getStrategyMtm: async (strategyId: string, mode: RunMode | null): Promise<PythonMtmResponse> => {
+    const response = await webClient.get<PythonMtmResponse>(
+      `/python/api/strategy/${strategyId}/mtm`,
+      {
+        params: mode ? { mode } : undefined,
+      }
+    )
+    return response.data
+  },
+
+  getStrategyAnalysis: async (strategyId: string): Promise<StrategyAnalysis> => {
+    const response = await webClient.get<{ data: StrategyAnalysis }>(
+      `/python/api/strategy/${strategyId}/analysis`
+    )
+    return response.data.data
+  },
+
+  getAllStrategiesAnalysis: async (mode: RunMode): Promise<StrategyAnalysis> => {
+    const response = await webClient.get<{ data: StrategyAnalysis }>(
+      '/python/api/strategies/analysis',
+      { params: { mode } }
+    )
+    return response.data.data
+  },
+
+  closePositions: async (
+    strategyId: string,
+    options?: { mode?: RunMode; stop_strategy?: boolean }
+  ): Promise<{
+    status: string
+    message: string
+    closed: number
+    failed: number
+  }> => {
+    const response = await webClient.post<{
+      status: string
+      message: string
+      closed: number
+      failed: number
+    }>(`/python/api/strategy/${strategyId}/close-positions`, options ?? {})
     return response.data
   },
 }

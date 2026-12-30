@@ -1,3 +1,4 @@
+import os
 import threading
 import time as time_module
 from datetime import datetime, timedelta
@@ -11,6 +12,7 @@ from flask import Blueprint, jsonify, redirect, render_template, request, sessio
 from flask_cors import cross_origin
 
 from database.auth_db import get_api_key_for_tradingview, get_auth_token
+from database.pnl_ticks_db import get_position_ticks
 from services.history_service import get_history
 from services.tradebook_service import get_tradebook
 from utils.logging import get_logger
@@ -124,6 +126,38 @@ class RateLimiter:
 
 # Global rate limiter instance - 2 calls per second (conservative limit)
 history_rate_limiter = RateLimiter(calls_per_second=2)
+
+
+def _fetch_symbol_history(symbol: str, exchange: str, trade_date: str, api_key: str):
+    """Fetch intraday price series for a symbol, preferring stored 30s DB ticks.
+
+    Falls back to broker ``get_history`` only when no DB ticks exist for the
+    symbol on ``trade_date`` and ``PNL_TRACKER_HISTORY_FALLBACK`` is enabled.
+    """
+    ticks = get_position_ticks(symbol=symbol, exchange=exchange, trade_date=trade_date)
+    if ticks:
+        logger.info(f"Using {len(ticks)} DB tick(s) for {symbol} on {trade_date}")
+        return True, {"status": "success", "data": ticks}, 200
+
+    allow_fallback = os.getenv("PNL_TRACKER_HISTORY_FALLBACK", "FALSE").strip().upper() in (
+        "TRUE",
+        "1",
+        "YES",
+    )
+    if not allow_fallback:
+        logger.info(f"No DB ticks for {symbol} on {trade_date} (history fallback disabled)")
+        return False, {"status": "error", "message": "No DB ticks available"}, 404
+
+    history_rate_limiter.wait()
+    logger.debug(f"No DB ticks for {symbol} on {trade_date}; falling back to get_history")
+    return get_history(
+        symbol=symbol,
+        exchange=exchange,
+        interval="1m",
+        start_date=trade_date,
+        end_date=trade_date,
+        api_key=api_key,
+    )
 
 # Define the blueprint
 pnltracker_bp = Blueprint("pnltracker_bp", __name__, url_prefix="/")
@@ -490,18 +524,12 @@ def get_pnl_data():
                         )
                         net_position -= qty
 
-            # Now get historical data and calculate PnL for each position window
+            # Now get intraday price data (DB ticks first, get_history fallback) and calculate PnL
             try:
-                # Apply rate limiting before API call (2 calls/sec to stay under broker's 3/sec limit)
-                history_rate_limiter.wait()
-                logger.debug(f"Fetching historical data for {symbol} on {exchange}")
-
-                success, hist_response, _ = get_history(
+                success, hist_response, _ = _fetch_symbol_history(
                     symbol=symbol,
                     exchange=exchange,
-                    interval="1m",
-                    start_date=today_str,
-                    end_date=today_str,
+                    trade_date=today_str,
                     api_key=api_key,
                 )
 
@@ -663,13 +691,10 @@ def get_pnl_data():
                 # Case 1: Open carry-forward position (no trades today for this symbol)
                 if qty != 0 and pos_key not in symbol_trades:
                     try:
-                        history_rate_limiter.wait()
-                        success, hist_response, _ = get_history(
+                        success, hist_response, _ = _fetch_symbol_history(
                             symbol=symbol,
                             exchange=exchange,
-                            interval="1m",
-                            start_date=today_str,
-                            end_date=today_str,
+                            trade_date=today_str,
                             api_key=api_key,
                         )
 
@@ -762,13 +787,10 @@ def get_pnl_data():
                     close_time = trades_for_symbol[-1].get("parsed_time")
 
                     try:
-                        history_rate_limiter.wait()
-                        success, hist_response, _ = get_history(
+                        success, hist_response, _ = _fetch_symbol_history(
                             symbol=symbol,
                             exchange=exchange,
-                            interval="1m",
-                            start_date=today_str,
-                            end_date=today_str,
+                            trade_date=today_str,
                             api_key=api_key,
                         )
 
@@ -885,17 +907,10 @@ def get_pnl_data():
                     continue
 
                 try:
-                    # Apply rate limiting before API call (2 calls/sec to stay under broker's 3/sec limit)
-                    history_rate_limiter.wait()
-                    logger.debug(f"Fetching historical data for position {symbol} on {exchange}")
-
-                    # Get historical data for this position
-                    success, hist_response, _ = get_history(
+                    success, hist_response, _ = _fetch_symbol_history(
                         symbol=symbol,
                         exchange=exchange,
-                        interval="1m",
-                        start_date=today_str,
-                        end_date=today_str,
+                        trade_date=today_str,
                         api_key=api_key,
                     )
 

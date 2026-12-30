@@ -1,5 +1,7 @@
+import { useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
+  ChartLine,
   Clock,
   Download,
   FileCode,
@@ -12,6 +14,7 @@ import {
   RefreshCw,
   Square,
   Trash2,
+  XCircle,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
@@ -42,10 +45,18 @@ import { XL_UP_QUERY } from '@/lib/breakpoints'
 import { cn } from '@/lib/utils'
 import type { MasterContractStatus, PythonStrategy } from '@/types/python-strategy'
 import { CRYPTO_EXCHANGE_VALUE, SCHEDULE_DAYS, STATUS_LABELS } from '@/types/python-strategy'
+import type { RunMode } from '@/types/strategy_module'
 import { showToast } from '@/utils/toast'
+import { formatRupees, ModeSwitch, mtmToneClass } from '../strategy/MtmChart'
 import { PyBand } from './parts/PyBand'
 import { StrategyStatusPill } from './parts/StrategyStatusPill'
 import { BAND_BUTTON, INSET, MICRO, RULE } from './parts/styles'
+import {
+  PythonStrategyMtmDialog,
+  PythonTotalMtmDialog,
+  usePythonLivePnl,
+  usePythonTotalMtm,
+} from './PythonMtmChart'
 
 /*
  * One strategy's cells. A block below 1024 (name and status, the status
@@ -56,7 +67,7 @@ import { BAND_BUTTON, INSET, MICRO, RULE } from './parts/styles'
 const ROW_GRID = cn(
   "grid-cols-[minmax(0,1fr)_auto] [grid-template-areas:'name_pill'_'msg_msg'_'sched_sched'_'times_times'_'error_error'_'actions_actions']",
   "lg:grid-cols-[minmax(0,1fr)_15rem_11rem_7.5rem] lg:gap-x-4 lg:[grid-template-areas:'name_status_sched_times'_'error_error_error_error'_'actions_actions_actions_actions']",
-  "xl:grid-cols-[minmax(0,1fr)_15rem_12rem_8.5rem_16.5rem] xl:gap-x-3 xl:[grid-template-areas:'name_status_sched_times_actions'_'error_error_error_error_error']"
+  "xl:grid-cols-[minmax(0,1fr)_15rem_12rem_8.5rem_21.5rem] xl:gap-x-3 xl:[grid-template-areas:'name_status_sched_times_actions'_'error_error_error_error_error']"
 )
 
 /*
@@ -86,13 +97,25 @@ function scheduleWindow(strategy: PythonStrategy): string {
 
 export default function PythonStrategyIndex() {
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const [strategies, setStrategies] = useState<PythonStrategy[]>([])
   const [masterStatus, setMasterStatus] = useState<MasterContractStatus | null>(null)
   const [loading, setLoading] = useState(true)
   const [actionLoading, setActionLoading] = useState<string | null>(null)
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
   const [strategyToDelete, setStrategyToDelete] = useState<PythonStrategy | null>(null)
+  const [closeTarget, setCloseTarget] = useState<PythonStrategy | null>(null)
+  const [closePending, setClosePending] = useState(false)
   const [currentTime, setCurrentTime] = useState(new Date())
+  const [mtmMode, setMtmMode] = useState<RunMode>('live')
+  const [totalChartOpen, setTotalChartOpen] = useState(false)
+  const [chartStrategy, setChartStrategy] = useState<{ id: string; name: string } | null>(null)
+  const totalMtm = usePythonTotalMtm(mtmMode)
+  const total = totalMtm.data?.data
+  const { byStrategy: livePnlByStrategy, totalMtm: liveTotalMtm } = usePythonLivePnl(
+    totalMtm.data?.live_legs
+  )
+  const displayedTotalMtm = liveTotalMtm ?? total?.mtm ?? null
   const oneLineRows = useMediaQuery(ONE_LINE_ROWS)
 
   const fetchData = async (silent = false) => {
@@ -201,6 +224,33 @@ export default function PythonStrategyIndex() {
     }
   }
 
+  const handleClosePositions = async (stopStrategy: boolean) => {
+    if (!closeTarget) return
+    try {
+      setClosePending(true)
+      const response = await pythonStrategyApi.closePositions(closeTarget.id, {
+        mode: mtmMode,
+        stop_strategy: stopStrategy,
+      })
+      if (response.status === 'success') {
+        showToast.success(response.message || 'Open positions closed', 'pythonStrategy')
+        setCloseTarget(null)
+        queryClient.invalidateQueries({ queryKey: ['python-strategies', 'mtm'] })
+        fetchData(true)
+      } else {
+        showToast.error(response.message || 'Failed to close positions', 'pythonStrategy')
+      }
+    } catch (error: unknown) {
+      const axiosError = error as { response?: { data?: { message?: string } } }
+      showToast.error(
+        axiosError.response?.data?.message || 'Failed to close positions',
+        'pythonStrategy'
+      )
+    } finally {
+      setClosePending(false)
+    }
+  }
+
   const handleDelete = async () => {
     if (!strategyToDelete) return
     try {
@@ -292,6 +342,38 @@ export default function PythonStrategyIndex() {
       }
       actions={
         <>
+          <div className="flex items-center gap-2 max-md:w-full max-md:justify-between">
+            <ModeSwitch value={mtmMode} onChange={setMtmMode} />
+            <span
+              className={cn(
+                'font-mono text-sm font-semibold tabular-nums',
+                mtmToneClass(displayedTotalMtm)
+              )}
+              title="Today's live Python strategy MTM (WebSocket)"
+            >
+              {totalMtm.isError ? '--' : formatRupees(displayedTotalMtm)}
+            </span>
+            <Button
+              variant="outline"
+              size="icon-sm"
+              className={BAND_BUTTON}
+              aria-label="Show the total MTM chart"
+              title="Total MTM chart"
+              onClick={() => setTotalChartOpen(true)}
+            >
+              <ChartLine className="h-4 w-4" aria-hidden="true" />
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className={BAND_BUTTON}
+              aria-label="Analyse all Python strategies"
+              title="Analyse combined positions of all Python strategies today"
+              onClick={() => navigate(`/strategybuilder?python_strategies=all&mode=${mtmMode}`)}
+            >
+              Analyse All
+            </Button>
+          </div>
           <Button
             variant="outline"
             className={cn(BAND_BUTTON, 'max-md:flex-1')}
@@ -488,9 +570,22 @@ export default function PythonStrategyIndex() {
                   className={cn('grid border-b border-grid py-3 xl:py-2', ROW_GRID, INSET)}
                 >
                   <div className="flex min-w-0 flex-col [grid-area:name] lg:justify-center">
-                    <span className="text-foreground text-sm leading-5 font-medium [overflow-wrap:anywhere]">
-                      {strategy.name}
-                    </span>
+                    <div className="flex flex-wrap items-baseline gap-2">
+                      <span className="text-foreground text-sm leading-5 font-medium [overflow-wrap:anywhere]">
+                        {strategy.name}
+                      </span>
+                      {livePnlByStrategy[strategy.id] !== undefined && (
+                        <span
+                          className={cn(
+                            'font-mono text-xs font-semibold tabular-nums',
+                            mtmToneClass(livePnlByStrategy[strategy.id])
+                          )}
+                          title="Today's live MTM (WebSocket)"
+                        >
+                          {formatRupees(livePnlByStrategy[strategy.id])}
+                        </span>
+                      )}
+                    </div>
                     <span className="text-text-3 font-mono text-xs leading-4 [overflow-wrap:anywhere]">
                       {strategy.file_name}
                     </span>
@@ -615,6 +710,56 @@ export default function PythonStrategyIndex() {
 
                     <Tooltip>
                       <TooltipTrigger asChild>
+                        <Button
+                          variant="outline"
+                          size="icon-xs"
+                          className={ROW_ICON_BUTTON}
+                          aria-label={`Show the MTM chart for ${strategy.name}`}
+                          onClick={() => setChartStrategy({ id: strategy.id, name: strategy.name })}
+                        >
+                          <ChartLine className="h-4 w-4 xl:size-3.5" aria-hidden="true" />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>MTM chart</TooltipContent>
+                    </Tooltip>
+
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          variant="outline"
+                          size="xs"
+                          className={ROW_BUTTON}
+                          aria-label={`Analyse ${strategy.name}`}
+                          onClick={() => navigate(`/strategybuilder?python_strategy=${strategy.id}`)}
+                        >
+                          Analyse
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        Payoff, Greeks and P&amp;L of today's positions
+                      </TooltipContent>
+                    </Tooltip>
+
+                    {(totalMtm.data?.live_legs?.[strategy.id]?.open_legs?.length ?? 0) > 0 && (
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button
+                            variant="danger-outline"
+                            size="xs"
+                            className={ROW_BUTTON}
+                            aria-label={`Close open positions for ${strategy.name}`}
+                            onClick={() => setCloseTarget(strategy)}
+                          >
+                            <XCircle className="h-4 w-4 xl:size-3.5" />
+                            Close
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>Close open positions at MARKET</TooltipContent>
+                      </Tooltip>
+                    )}
+
+                    <Tooltip>
+                      <TooltipTrigger asChild>
                         <Button variant="ghost" size="icon-xs" className={ROW_ICON_BUTTON} asChild>
                           <Link to={`/python/${strategy.id}/logs`} aria-label="View logs">
                             <FileText className="h-4 w-4" />
@@ -647,6 +792,16 @@ export default function PythonStrategyIndex() {
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
+                        <DropdownMenuItem
+                          className="max-md:min-h-11"
+                          disabled={
+                            (totalMtm.data?.live_legs?.[strategy.id]?.open_legs?.length ?? 0) === 0
+                          }
+                          onClick={() => setCloseTarget(strategy)}
+                        >
+                          <XCircle className="h-4 w-4" />
+                          Close Positions
+                        </DropdownMenuItem>
                         <DropdownMenuItem
                           className="max-md:min-h-11"
                           onClick={() => handleExport(strategy)}
@@ -704,6 +859,62 @@ export default function PythonStrategyIndex() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Close Positions Dialog */}
+      <Dialog
+        open={closeTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !closePending) setCloseTarget(null)
+        }}
+      >
+        <DialogContent className="sm:max-w-[460px]">
+          <DialogHeader>
+            <DialogTitle>Close open positions?</DialogTitle>
+            <DialogDescription>
+              Places MARKET exit orders for every open leg of "{closeTarget?.name}" in{' '}
+              {mtmMode === 'sandbox' ? 'Sandbox' : 'Live'} mode.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2 sm:gap-2">
+            <Button
+              variant="outline"
+              disabled={closePending}
+              onClick={() => setCloseTarget(null)}
+            >
+              Cancel
+            </Button>
+            {closeTarget?.status === 'running' && (
+              <Button
+                variant="danger-outline"
+                disabled={closePending}
+                onClick={() => handleClosePositions(true)}
+              >
+                {closePending ? 'Closing…' : 'Stop & Close Positions'}
+              </Button>
+            )}
+            <Button
+              variant="destructive"
+              disabled={closePending}
+              onClick={() => handleClosePositions(false)}
+            >
+              {closePending ? 'Closing…' : 'Close Positions'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <PythonTotalMtmDialog
+        open={totalChartOpen}
+        onOpenChange={setTotalChartOpen}
+        mode={mtmMode}
+        onModeChange={setMtmMode}
+      />
+      <PythonStrategyMtmDialog
+        strategy={chartStrategy}
+        onOpenChange={(open) => {
+          if (!open) setChartStrategy(null)
+        }}
+      />
     </div>
   )
 }

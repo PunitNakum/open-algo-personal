@@ -46,6 +46,7 @@ SCOPED_SESSION_MODULES = [
     ("database.action_center_db", "db_session"),
     ("database.qty_freeze_db", "db_session"),
     ("database.sandbox_db", "db_session"),
+    ("database.pnl_ticks_db", "db_session"),
     ("database.analyzer_db", "db_session"),
     ("database.chart_prefs_db", "db_session"),
     ("database.chartink_db", "db_session"),

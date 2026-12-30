@@ -12,6 +12,7 @@ import {
   strategyPortfolioApi,
   type Watchlist,
 } from '@/api/strategy-portfolio'
+import { pythonStrategyApi } from '@/api/python-strategy'
 import { tradingApi } from '@/api/trading'
 import { BuilderOptionChain } from '@/components/strategy-builder/BuilderOptionChain'
 import { EditLegDialog } from '@/components/strategy-builder/EditLegDialog'
@@ -172,9 +173,13 @@ export default function StrategyBuilder() {
   const [isHydrating, setIsHydrating] = useState(() => {
     const loadId = Number(searchParams.get('load'))
     const strategyId = Number(searchParams.get('strategy'))
+    const pythonStrategyId = searchParams.get('python_strategy')
+    const pythonStrategiesAll = searchParams.get('python_strategies')
     return (
       (searchParams.has('load') && Number.isFinite(loadId)) ||
-      (searchParams.has('strategy') && Number.isFinite(strategyId))
+      (searchParams.has('strategy') && Number.isFinite(strategyId)) ||
+      Boolean(pythonStrategyId) ||
+      pythonStrategiesAll === 'all'
     )
   })
 
@@ -1674,9 +1679,12 @@ export default function StrategyBuilder() {
   useEffect(() => {
     const loadId = searchParams.get('load')
     const strategyParam = searchParams.get('strategy')
-    if (!loadId && !strategyParam) return
+    const pythonStrategyParam = searchParams.get('python_strategy')
+    const pythonStrategiesParam = searchParams.get('python_strategies')
+    const modeParam = searchParams.get('mode') === 'sandbox' ? 'sandbox' : 'live'
+    if (!loadId && !strategyParam && !pythonStrategyParam && pythonStrategiesParam !== 'all') return
     const id = Number(loadId ?? strategyParam)
-    if (!Number.isFinite(id)) return
+    if (!pythonStrategyParam && pythonStrategiesParam !== 'all' && !Number.isFinite(id)) return
     const runParam = searchParams.get('run')
     const runId = runParam ? Number(runParam) : null
     let cancelled = false
@@ -1693,6 +1701,12 @@ export default function StrategyBuilder() {
         if (loadId) {
           entry = await strategyPortfolioApi.get(id)
           snapshot = entry
+        } else if (pythonStrategiesParam === 'all') {
+          analysis = await pythonStrategyApi.getAllStrategiesAnalysis(modeParam)
+          snapshot = analysis
+        } else if (pythonStrategyParam) {
+          analysis = await pythonStrategyApi.getStrategyAnalysis(pythonStrategyParam)
+          snapshot = analysis
         } else {
           analysis = await getStrategyAnalysis(
             id,

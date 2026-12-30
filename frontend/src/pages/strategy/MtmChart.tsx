@@ -70,7 +70,7 @@ export function mtmToneClass(value: number | null | undefined): string {
   return value > 0 ? 'text-green-600' : 'text-red-600'
 }
 
-const MODE_LABEL: Record<RunMode, string> = { live: 'Live', sandbox: 'Sandbox' }
+export const MODE_LABEL: Record<RunMode, string> = { live: 'Live', sandbox: 'Sandbox' }
 
 /** A two-button Live / Sandbox switch. */
 export function ModeSwitch({
@@ -245,7 +245,7 @@ function Figure({
   )
 }
 
-function MtmBody({
+export function MtmBody({
   response,
   isLoading,
   isError,
