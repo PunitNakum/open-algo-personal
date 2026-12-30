@@ -149,3 +149,40 @@ def test_pnltracker_does_not_call_get_history_by_default(isolated_pnl_ticks_db, 
     assert success is False
     assert status == 404
     mock_get_history.assert_not_called()
+
+
+def _fake_auth_row(monkeypatch, name="hit"):
+    import database.auth_db as auth_db
+
+    row = MagicMock()
+    row.name = name
+    query = MagicMock()
+    query.filter_by.return_value.first.return_value = row
+    monkeypatch.setattr(auth_db.Auth, "query", query, raising=False)
+    monkeypatch.setattr(auth_db, "get_api_key_for_tradingview", lambda _name: "test-api-key")
+
+
+def test_record_ticks_skips_broker_when_no_login_since_rollover(monkeypatch):
+    import services.pnl_tick_recorder_service as recorder
+
+    _fake_auth_row(monkeypatch)
+    monkeypatch.setattr(
+        "utils.session.has_login_this_trading_session", lambda _username: False
+    )
+
+    with patch("services.positionbook_service.get_positionbook") as mock_positionbook:
+        inserted = recorder.record_ticks_once()
+
+    assert inserted == 0
+    mock_positionbook.assert_not_called()
+
+
+def test_active_user_returned_after_login_this_trading_session(monkeypatch):
+    import services.pnl_tick_recorder_service as recorder
+
+    _fake_auth_row(monkeypatch)
+    monkeypatch.setattr(
+        "utils.session.has_login_this_trading_session", lambda _username: True
+    )
+
+    assert recorder._get_active_user_and_api_key() == ("hit", "test-api-key")

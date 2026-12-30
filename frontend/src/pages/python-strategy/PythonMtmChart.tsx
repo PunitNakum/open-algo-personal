@@ -74,7 +74,7 @@ export function usePythonLivePnl(liveLegs?: Record<string, PythonStrategyLiveSta
       let unrealized = 0
       for (const leg of state.open_legs) {
         const key = `${leg.exchange}:${leg.symbol}`
-        const tickLtp = wsData.get(key)?.ltp
+        const tickLtp = wsData.get(key)?.data?.ltp
         const ltp = typeof tickLtp === 'number' && tickLtp > 0 ? tickLtp : leg.last_price
         unrealized += (ltp - leg.avg_price) * leg.quantity
       }

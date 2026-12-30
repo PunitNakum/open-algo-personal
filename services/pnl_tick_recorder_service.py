@@ -35,6 +35,7 @@ _thread = None
 _thread_lock = threading.Lock()
 _subscribed_symbols: set[tuple[str, str]] = set()
 _last_cleanup_date: str | None = None
+_stale_token_reported = False
 
 
 def _parse_window(spec: str) -> tuple[int, int]:
@@ -61,13 +62,32 @@ def _in_market_window() -> bool:
 
 
 def _get_active_user_and_api_key() -> tuple[str | None, str | None]:
-    """Return (username, api_key) for the active non-revoked broker session."""
+    """Return (username, api_key) for a broker session logged in this trading day.
+
+    Returns (None, None) when there is no unrevoked session, or when nobody has
+    logged in since today's rollover: the stored token died at the rollover, and
+    the row is only flagged revoked by a sweep that needs a browser request, so
+    without this check a restart sends the broker a dead token every interval.
+    """
+    global _stale_token_reported
     from database.auth_db import Auth, get_api_key_for_tradingview
+    from utils.session import has_login_this_trading_session
 
     auth_obj = Auth.query.filter_by(is_revoked=False).first()
     if not auth_obj:
         return None, None
 
+    if not has_login_this_trading_session(auth_obj.name):
+        if not _stale_token_reported:
+            logger.info(
+                "PnL tick recorder is waiting: nobody has logged in to the broker "
+                "since today's session rollover, so the stored token no longer works. "
+                "Recording starts after the next broker login."
+            )
+            _stale_token_reported = True
+        return None, None
+
+    _stale_token_reported = False
     api_key = get_api_key_for_tradingview(auth_obj.name)
     return auth_obj.name, api_key
 
